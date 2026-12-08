@@ -1,0 +1,9 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'com.glacier.nav.connect'
+ compileSdk 35
+ defaultConfig { applicationId 'com.glacier.nav.unified'; minSdk 29; targetSdk 35; versionCode 6; versionName '0.4.0' }
+ sourceSets { main.java.srcDirs += ['../shared/src/main/java'] }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'org.maplibre.gl:android-sdk:11.8.0' }
