@@ -1,0 +1,42 @@
+name: Build GLACIER APKs
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test core logic
+        run: |
+          mkdir -p test-classes
+          javac -d test-classes connect/src/main/java/com/glacier/nav/RouteMath.java connect/src/main/java/com/glacier/nav/WifiLink.java connect/src/main/java/com/glacier/nav/RideContinuity.java tests/*.java
+          for test in RouteMathTest WifiLinkTest ContinuityTest; do java -cp test-classes com.glacier.nav.$test || exit 1; done
+      - name: Compile unified APK
+        run: gradle --no-daemon --stacktrace :connect:assembleDebug
+      - name: Collect and verify APK
+        run: |
+          mkdir -p apk
+          cp connect/build/outputs/apk/debug/connect-debug.apk apk/GLACIER_NAV.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose apk/GLACIER_NAV.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GLACIER-APKs
+          path: apk/*.apk
+          if-no-files-found: error
