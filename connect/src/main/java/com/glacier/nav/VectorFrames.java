@@ -1,0 +1,11 @@
+package com.glacier.nav;
+import org.json.*;
+/** Compact self-contained frame, no map tiles or screen video. */
+final class VectorFrames {
+ static JSONArray geometry(double[][] p){JSONArray a=new JSONArray();try{for(double[] q:p)a.put(new JSONArray().put(Math.round(q[0]*1e6)/1e6d).put(Math.round(q[1]*1e6)/1e6d));}catch(JSONException e){throw new IllegalStateException(e);}return a;}
+ static double lookAhead(String distance,int speed){double n=0;try{String[] d=distance.trim().split("\\s+");n=Double.parseDouble(d[0])*(d.length>1&&d[1].equals("km")?1000:1);}catch(Exception ignored){}return VectorRoute.lookAhead(n,speed);}
+ // Clearly labelled synthetic preview, not a navigable road or user's real location.
+ static final double[][] DEMO={{79.0000,21.0000},{79.0000,21.0018},{79.0003,21.0023},{79.0019,21.0023},{79.0022,21.0028},{79.0022,21.0040},{79.0017,21.0048},{79.0005,21.0050},{79.0000,21.0065}};
+ static final double[] CUM=RouteMath.cumulative(DEMO);
+ static JSONObject demo(long millis){long sec=millis/1000;double progress=(sec%60)*12.0;double len=CUM[CUM.length-1];progress=Math.min(progress,len-1);double[] pos=VectorRoute.point(DEMO,CUM,progress),next=VectorRoute.point(DEMO,CUM,Math.min(len,progress+3));double[] o=VectorRoute.offset(next[0],next[1],pos[0],pos[1]);double bearing=(Math.toDegrees(Math.atan2(o[0],o[1]))+360)%360;int phase=(int)(sec%32);boolean ring=phase>=16&&phase<20,active=phase>=20&&phase<29;double nextDist=len-progress;for(double x:CUM)if(x>progress+1){nextDist=x-progress;break;}JSONObject j=Protocol.withRideState(Protocol.frame(43,"STRAIGHT",RouteMath.distance(nextDist),"Demo · follow preview route","Midnight Drive","The Atlas","PLAYING",ring||active?"Demo caller":"",true),false,ring?"RINGING":active?"ACTIVE":"IDLE",active?phase-20:-1);try{j.put("routeMode",true);j.put("gpsValid",true);j.put("mapMatched",true);j.put("routeId","demo-"+(sec/60));j.put("lat",pos[1]);j.put("lon",pos[0]);j.put("bearing",bearing);j.put("ahead",300);j.put("geometry",geometry(VectorRoute.window(DEMO,CUM,progress,480)));j.put("remaining",len-progress);j.put("etaSeconds",Math.round((len-progress)/12));RoadFrames.attach(j,RoadFrames.DEMO);j.put("roadsState","Simulated side roads");}catch(JSONException e){throw new IllegalStateException(e);}return j;}
+}
