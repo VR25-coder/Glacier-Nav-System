@@ -26,8 +26,8 @@ jobs:
       - name: Test core logic
         run: |
           mkdir -p test-classes
-          javac -d test-classes connect/src/main/java/com/glacier/nav/DestinationInput.java connect/src/main/java/com/glacier/nav/RouteMath.java connect/src/main/java/com/glacier/nav/VectorRoute.java connect/src/main/java/com/glacier/nav/SmoothCamera.java connect/src/main/java/com/glacier/nav/RoadGeometry.java connect/src/main/java/com/glacier/nav/OfflineRoadStore.java connect/src/main/java/com/glacier/nav/WifiLink.java connect/src/main/java/com/glacier/nav/RideContinuity.java tests/*.java
-          for test in DestinationInputTest OfflineRoadStoreTest SmoothCameraTest RouteMathTest VectorRouteTest RoadGeometryTest WifiLinkTest ContinuityTest; do java -cp test-classes com.glacier.nav.$test || exit 1; done
+          javac -d test-classes connect/src/main/java/com/glacier/nav/DestinationInput.java connect/src/main/java/com/glacier/nav/SharedDestination.java connect/src/main/java/com/glacier/nav/CorridorPlan.java connect/src/main/java/com/glacier/nav/JourneyArchive.java connect/src/main/java/com/glacier/nav/RouteMath.java connect/src/main/java/com/glacier/nav/VectorRoute.java connect/src/main/java/com/glacier/nav/SmoothCamera.java connect/src/main/java/com/glacier/nav/RoadGeometry.java connect/src/main/java/com/glacier/nav/OfflineRoadStore.java connect/src/main/java/com/glacier/nav/WifiLink.java connect/src/main/java/com/glacier/nav/RideContinuity.java tests/*.java
+          for test in SharedDestinationTest CorridorPlanTest JourneyArchiveTest DestinationInputTest OfflineRoadStoreTest SmoothCameraTest RouteMathTest VectorRouteTest RoadGeometryTest WifiLinkTest ContinuityTest; do java -cp test-classes com.glacier.nav.$test || exit 1; done
       - name: Restore persistent debug signing key (if configured)
         env:
           GLACIER_DEBUG_KEYSTORE: ${{ secrets.GLACIER_DEBUG_KEYSTORE }}
