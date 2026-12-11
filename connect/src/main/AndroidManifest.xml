@@ -14,6 +14,8 @@
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
  <application android:label="GLACIER NAV" android:theme="@style/GlacierTheme" android:allowBackup="false" android:icon="@mipmap/ic_glacier" android:roundIcon="@mipmap/ic_glacier">
+  <meta-data android:name="com.google.android.geo.API_KEY" android:value="${GLACIER_MAPS_API_KEY}"/>
+  <activity android:name="com.glacier.nav.GoogleDestinationActivity" android:exported="false" android:screenOrientation="portrait"/>
   <activity android:name="com.glacier.nav.ConnectActivity" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
   <service android:name="com.glacier.nav.PhoneService" android:exported="false" android:foregroundServiceType="location|connectedDevice"/>
   <service android:name="com.glacier.nav.RideNotifications" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
