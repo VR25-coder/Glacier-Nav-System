@@ -1,6 +1,8 @@
 package com.glacier.nav;
 
 import android.location.Location;
+import android.content.Context;
+import android.util.AtomicFile;
 import android.os.SystemClock;
 import org.json.*;
 import java.io.*;
@@ -13,11 +15,13 @@ import java.util.concurrent.*;
 final class RouteEngine {
     static final String DEMO_ENDPOINT="https://router.project-osrm.org";
     static final class Target {
-        final double lat,lon; final String endpoint; final String id=UUID.randomUUID().toString();
-        Target(double lat,double lon,String endpoint){this.lat=lat;this.lon=lon;this.endpoint=endpoint;}
+        final double lat,lon; final String endpoint; final boolean resume; final String id=UUID.randomUUID().toString();
+        Target(double lat,double lon,String endpoint){this(lat,lon,endpoint,false);}
+        Target(double lat,double lon,String endpoint,boolean resume){this.lat=lat;this.lon=lon;this.endpoint=endpoint;this.resume=resume;}
     }
     static volatile Target target;
     static volatile String status="No map destination";
+    static volatile String archiveStatus="No journey route saved in this session";
     static final class Step {
         final double at; final String direction,instruction;
         Step(double a,String d,String i){at=a;direction=d;instruction=i;}
@@ -30,9 +34,11 @@ final class RouteEngine {
         final Target target;final Route route;final String direction,distance,instruction;final boolean waiting;final double remaining,along;final long seconds;
         Snapshot(Target t,Route r,String d,String dist,String i,boolean w,double rem,long sec,double along){target=t;route=r;direction=d;distance=dist;instruction=i;waiting=w;remaining=rem;seconds=sec;this.along=along;}
     }
+    final AtomicFile archive; boolean restoreAttempted;
     final ScheduledExecutorService executor=Executors.newSingleThreadScheduledExecutor();
+    volatile java.util.function.Consumer<Route> onRoute;
     volatile Location fix;volatile Snapshot snapshot;volatile boolean closed;volatile boolean enabled;Target active;Route route;long lastRequest=-60000;int offCount;long lastFixProcessed=-1;double progress;boolean matched;
-    RouteEngine(boolean enabled){this.enabled=enabled;executor.scheduleWithFixedDelay(()->{try{tick();}catch(Exception e){if(active!=null&&!closed)pending("Routing update failed · check primary phone");}},0,1,TimeUnit.SECONDS);}
+    RouteEngine(Context context,boolean enabled){archive=new AtomicFile(new File(context.getFilesDir(),"journey-route-v1.bin"));this.enabled=enabled;executor.scheduleWithFixedDelay(()->{try{tick();}catch(Exception e){if(active!=null&&!closed)pending("Routing update failed · check primary phone");}},0,1,TimeUnit.SECONDS);}
     void location(Location l){fix=new Location(l);}
     void close(){closed=true;executor.shutdownNow();}
     static boolean fresh(Location l){return l!=null&&l.hasAccuracy()&&l.getAccuracy()<=50&&SystemClock.elapsedRealtime()-l.getElapsedRealtimeNanos()/1000000L<=6000;}
@@ -40,9 +46,10 @@ final class RouteEngine {
     void tick(){
         if(closed)return;Target t=target;
         if(t==null||!enabled){snapshot=null;active=null;route=null;return;}
-        if(active!=t){active=t;route=null;matched=false;offCount=0;lastRequest=-60000;lastFixProcessed=-1;snapshot=null;}
+        if(active!=t){archiveStatus="Saving planned route when available";if(onRoute!=null)onRoute.accept(null);active=t;route=null;matched=false;offCount=0;lastRequest=-60000;lastFixProcessed=-1;snapshot=null;restoreAttempted=false;}
         Location l=fix;if(!fresh(l)){pending("Waiting for accurate GPS");return;}
         long now=SystemClock.elapsedRealtime();
+        if(route==null&&active.resume&&!restoreAttempted){restoreAttempted=true;restore(l);}
         if(route==null){if(now-lastRequest<30000){pending("Waiting to retry route calculation");return;}fetch(l);if(route==null)return;}
         if(target!=active||closed)return;l=fix;if(!fresh(l)){pending("Waiting for accurate GPS");return;}
         RouteMath.Match m=RouteMath.nearest(route.points,route.cum,l.getLongitude(),l.getLatitude(),progress,matched);
@@ -60,14 +67,16 @@ final class RouteEngine {
         snapshot=new Snapshot(active,route,step.direction,RouteMath.distance(Math.max(0,step.at-progress)),step.instruction,false,remaining,seconds,progress);
     }
     void fetch(Location l){lastRequest=SystemClock.elapsedRealtime();pending("Calculating route…");Target t=active;
-        try{Route candidate=download(t,l);if(closed||target!=t)return;route=candidate;matched=false;offCount=0;}
+        try{Route candidate=download(t,l);if(closed||target!=t)return;route=candidate;matched=false;offCount=0;save(t,candidate);if(onRoute!=null)onRoute.accept(candidate);}
         catch(Exception e){if(!closed&&target==t)pending("Routing unavailable · retrying");}
     }
+    void save(Target t,Route r){FileOutputStream f=null;try{double[] at=new double[r.steps.length];String[] directions=new String[at.length],instructions=new String[at.length];for(int i=0;i<at.length;i++){at[i]=r.steps[i].at;directions[i]=r.steps[i].direction;instructions[i]=r.steps[i].instruction;}JourneyArchive.Data d=new JourneyArchive.Data(t.lat,t.lon,t.endpoint,System.currentTimeMillis(),r.points,at,directions,instructions,r.seconds,r.distance);f=archive.startWrite();DataOutputStream out=new DataOutputStream(new BufferedOutputStream(f));JourneyArchive.write(out,d);out.flush();archive.finishWrite(f);f=null;archiveStatus="Journey route and directions saved";}catch(Exception e){if(f!=null)archive.failWrite(f);archiveStatus="Route archive failed · keep sharing active";}}
+    void restore(Location l){Target t=active;try(DataInputStream in=new DataInputStream(new BufferedInputStream(archive.openRead()))){JourneyArchive.Data d=JourneyArchive.read(in);if(!d.matches(t.lat,t.lon,t.endpoint,System.currentTimeMillis()))return;double[] cum=RouteMath.cumulative(d.points);RouteMath.Match m=RouteMath.nearest(d.points,cum,l.getLongitude(),l.getLatitude(),0,false);if(m.off>Math.max(50,l.getAccuracy()))return;Step[] steps=new Step[d.at.length];for(int i=0;i<steps.length;i++)steps[i]=new Step(d.at[i],d.directions[i],d.instructions[i]);if(closed||target!=t)return;route=new Route(d.points,steps,d.seconds,d.distance);matched=false;offCount=0;archiveStatus="Saved journey restored";if(onRoute!=null)onRoute.accept(route);}catch(Exception ignored){}}
     static Route download(Target t,Location l)throws Exception{
         String coords=String.format(Locale.US,"%.6f,%.6f;%.6f,%.6f",l.getLongitude(),l.getLatitude(),t.lon,t.lat);
         URL u=new URL(t.endpoint+"/route/v1/driving/"+coords+"?steps=true&overview=full&geometries=geojson&alternatives=false");
         if(!u.getProtocol().equals("https"))throw new IOException("HTTPS required");
-        HttpURLConnection c=(HttpURLConnection)u.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(12000);c.setRequestProperty("User-Agent","GLACIER-NAV/0.5.2 (personal prototype)");c.setRequestProperty("Accept","application/json");
+        HttpURLConnection c=(HttpURLConnection)u.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(12000);c.setRequestProperty("User-Agent","GLACIER-NAV/0.5.7 (personal prototype)");c.setRequestProperty("Accept","application/json");
         String raw;try{if(c.getResponseCode()!=200)throw new IOException("Routing HTTP "+c.getResponseCode());try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>4*1024*1024)throw new IOException("Route too large");out.write(b,0,n);}raw=out.toString(StandardCharsets.UTF_8.name());}}finally{c.disconnect();}
         JSONObject root=new JSONObject(raw);if(!"Ok".equals(root.optString("code")))throw new IOException("No route");JSONObject r=root.getJSONArray("routes").getJSONObject(0);JSONArray a=r.getJSONObject("geometry").getJSONArray("coordinates");
         if(a.length()<2||a.length()>20000)throw new IOException("Route outside prototype size limit");

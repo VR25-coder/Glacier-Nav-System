@@ -11,7 +11,7 @@ final class OfflineRoadStore {
         final double lon,lat; final long saved; final double[][] segments;
         Area(double lon,double lat,long saved,double[][] segments){this.lon=lon;this.lat=lat;this.saved=saved;this.segments=segments;}
         boolean fresh(long now){return saved>0&&now>=saved&&now-saved<=MAX_AGE;}
-        boolean covers(double x,double y,long now){return fresh(now)&&RoadGeometry.coordinate(x,y)&&RouteMath.meters(new double[]{lon,lat},new double[]{x,y})<=USABLE_RADIUS;}
+        boolean covers(double x,double y,long now){return fresh(now)&&RoadGeometry.coordinate(x,y)&&CorridorPlan.covers(this,x,y,now,HALF_WIDTH);}
     }
     static void write(DataOutputStream out,Area a)throws IOException{
         if(!RoadGeometry.coordinate(a.lon,a.lat)||a.saved<=0||a.segments.length<1||a.segments.length>MAX)throw new IOException("Invalid saved area");

@@ -30,7 +30,7 @@ final class FullMapView extends FrameLayout {
     double lastLon=Double.NaN,lastLat=Double.NaN,lastBearing=Double.NaN,lastZoom=Double.NaN;
     final Runnable loop=new Runnable(){public void run(){if(!disposed&&resumed){long now=SystemClock.elapsedRealtime();try{refresh(now);}catch(RuntimeException e){fail();}handler.postDelayed(this,active(now)&&fallback.camera.fraction(now)<1?33:250);}}};
     FullMapView(Context c,RideScreen.VectorView fallback){super(c);this.fallback=fallback;overlay=new Overlay(c);}
-    boolean active(long now){return fallback.current!=null&&!fallback.current.optBoolean("demo")&&fallback.camera.initialized&&now-fallback.lastFrame<=5000;}
+    boolean active(long now){return fallback.current!=null&&!fallback.current.optBoolean("demo")&&!fallback.current.optBoolean("savedRoads")&&fallback.camera.initialized&&now-fallback.lastFrame<=5000;}
     boolean internet(long now){if(checkedAt==0||now-checkedAt>2000){checkedAt=now;try{ConnectivityManager cm=getContext().getSystemService(ConnectivityManager.class);Network n=cm.getActiveNetwork();NetworkCapabilities caps=n==null?null:cm.getNetworkCapabilities(n);online=caps!=null&&caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);}catch(Exception e){online=false;}}return online;}
     String desiredStyle(){int hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);return hour>=6&&hour<18?RideScreen.STYLE_URL:"https://tiles.openfreemap.org/styles/dark";}
     void frame(JSONObject j){if(!active(SystemClock.elapsedRealtime()))hide();else if(resumed&&nativeView==null)try{refresh(SystemClock.elapsedRealtime());}catch(RuntimeException e){fail();}}

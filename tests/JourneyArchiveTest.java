@@ -1,0 +1,5 @@
+package com.glacier.nav;
+import java.io.*;
+public class JourneyArchiveTest {
+ public static void main(String[] args)throws Exception{long now=1700000000000L;double[][] p={{79,21},{79.001,21},{79.001,21.001}};double[] cum=RouteMath.cumulative(p);JourneyArchive.Data d=new JourneyArchive.Data(21.001,79.001,"https://example.com",now,p,new double[]{cum[1],cum[2]},new String[]{"LEFT","STRAIGHT"},new String[]{"Turn left","Arrive at destination"},30,cum[2]);ByteArrayOutputStream b=new ByteArrayOutputStream();JourneyArchive.write(new DataOutputStream(b),d);JourneyArchive.Data r=JourneyArchive.read(new DataInputStream(new ByteArrayInputStream(b.toByteArray())));if(!r.matches(d.lat,d.lon,d.endpoint,now)||r.matches(d.lat,d.lon,"https://different.com",now)||r.matches(d.lat,d.lon,d.endpoint,now+OfflineRoadStore.MAX_AGE+1)||r.points.length!=3||!r.instructions[0].equals("Turn left"))throw new AssertionError("archive mismatch");try{JourneyArchive.read(new DataInputStream(new ByteArrayInputStream(java.util.Arrays.copyOf(b.toByteArray(),10))));throw new AssertionError("truncated accepted");}catch(IOException expected){}System.out.println("JourneyArchiveTest passed");}
+}
