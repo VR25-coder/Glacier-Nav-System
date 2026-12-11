@@ -26,17 +26,39 @@ jobs:
       - name: Test core logic
         run: |
           mkdir -p test-classes
-          javac -d test-classes connect/src/main/java/com/glacier/nav/RouteMath.java connect/src/main/java/com/glacier/nav/VectorRoute.java connect/src/main/java/com/glacier/nav/SmoothCamera.java connect/src/main/java/com/glacier/nav/RoadGeometry.java connect/src/main/java/com/glacier/nav/WifiLink.java connect/src/main/java/com/glacier/nav/RideContinuity.java tests/*.java
-          for test in SmoothCameraTest RouteMathTest VectorRouteTest RoadGeometryTest WifiLinkTest ContinuityTest; do java -cp test-classes com.glacier.nav.$test || exit 1; done
+          javac -d test-classes connect/src/main/java/com/glacier/nav/DestinationInput.java connect/src/main/java/com/glacier/nav/RouteMath.java connect/src/main/java/com/glacier/nav/VectorRoute.java connect/src/main/java/com/glacier/nav/SmoothCamera.java connect/src/main/java/com/glacier/nav/RoadGeometry.java connect/src/main/java/com/glacier/nav/OfflineRoadStore.java connect/src/main/java/com/glacier/nav/WifiLink.java connect/src/main/java/com/glacier/nav/RideContinuity.java tests/*.java
+          for test in DestinationInputTest OfflineRoadStoreTest SmoothCameraTest RouteMathTest VectorRouteTest RoadGeometryTest WifiLinkTest ContinuityTest; do java -cp test-classes com.glacier.nav.$test || exit 1; done
+      - name: Restore persistent debug signing key (if configured)
+        env:
+          GLACIER_DEBUG_KEYSTORE: ${{ secrets.GLACIER_DEBUG_KEYSTORE }}
+        run: |
+          set -eu
+          if [ -z "$GLACIER_DEBUG_KEYSTORE" ]; then
+            echo "::warning::No persistent signing key configured. Updates may require uninstalling the old APK."
+            exit 0
+          fi
+          umask 077
+          mkdir -p "$HOME/.android"
+          printf '%s' "$GLACIER_DEBUG_KEYSTORE" | base64 --decode > "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
       - name: Compile unified APK
+        env:
+          GLACIER_MAPS_API_KEY: ${{ secrets.GLACIER_MAPS_API_KEY }}
         run: gradle --no-daemon --stacktrace :connect:assembleDebug
       - name: Collect and verify APK
         run: |
           mkdir -p apk
           cp connect/build/outputs/apk/debug/connect-debug.apk apk/GLACIER_NAV.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose apk/GLACIER_NAV.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs apk/GLACIER_NAV.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --min-sdk-version 29 --max-sdk-version 29 --verbose apk/GLACIER_NAV.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging apk/GLACIER_NAV.apk | tee apk/APK-info.txt
+          grep -F "sdkVersion:'29'" apk/APK-info.txt
+          if grep -q '^native-code:' apk/APK-info.txt; then
+            grep '^native-code:' apk/APK-info.txt | grep -Eq "'arm64-v8a'|'armeabi-v7a'"
+          fi
+          sha256sum apk/GLACIER_NAV.apk > apk/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: GLACIER-APKs
-          path: apk/*.apk
+          path: apk/
           if-no-files-found: error
