@@ -80,7 +80,7 @@ final class NearbyRoads {
         String query="[out:json][timeout:15];way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$\"]("+bbox+");out geom("+bbox+");";
         byte[] body=("data="+URLEncoder.encode(query,"UTF-8")).getBytes(StandardCharsets.UTF_8);
         HttpURLConnection c=(HttpURLConnection)new URL(ENDPOINT).openConnection();connection=c;
-        try{if(closed)throw new IOException("Closed");c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(22000);c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("User-Agent","GLACIER-NAV/0.5.7 (personal prototype)");c.setRequestProperty("Content-Type","application/x-www-form-urlencoded");c.setFixedLengthStreamingMode(body.length);try(OutputStream out=c.getOutputStream()){out.write(body);}if(c.getResponseCode()!=200)throw new IOException("Road HTTP "+c.getResponseCode());
+        try{if(closed)throw new IOException("Closed");c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(22000);c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("User-Agent","GLACIER-NAV/0.5.8 (personal prototype)");c.setRequestProperty("Content-Type","application/x-www-form-urlencoded");c.setFixedLengthStreamingMode(body.length);try(OutputStream out=c.getOutputStream()){out.write(body);}if(c.getResponseCode()!=200)throw new IOException("Road HTTP "+c.getResponseCode());
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){bytes+=n;if(out.size()+n>maxResponse||bytes>40L*1024*1024)throw new IOException("Road response limit");out.write(buf,0,n);}return parse(new JSONObject(out.toString("UTF-8")),maxSegments);}
         }finally{connection=null;c.disconnect();}
     }
@@ -111,6 +111,24 @@ final class NearbyRoads {
         return offlineStatus;
     }
     synchronized String clearArea(){if(downloading)return "Finish the download before clearing";if(closed)return "Start live sharing first";try{executor.execute(()->{areaFile.delete();savedArea=null;File[] files=corridorDir.listFiles();if(files!=null)for(File f:files)new AtomicFile(f).delete();corridor=Collections.emptyList();plan=null;processedRoute=plannedRoute;corridorStatus="Journey cache cleared";offlineStatus="Saved area cleared";});return "Clearing saved area";}catch(RejectedExecutionException e){return "Sharing stopped";}}
+    private OfflineRoadStore.Area previewSource;
+    private SavedMapPreview cachedPreview;
+    private SavedMapPreview previewFor(OfflineRoadStore.Area area,long now){
+        if(area==null||!area.fresh(now))return null;
+        if(previewSource!=area){previewSource=area;cachedPreview=SavedMapPreview.create(area,now);}
+        return cachedPreview;
+    }
+    // Send a saved-area viewport even before the first GPS fix. No synthetic live coordinates.
+    void attachPreview(JSONObject frame)throws JSONException{
+        long now=System.currentTimeMillis();
+        SavedMapPreview preview=previewFor(savedArea,now);
+        if(preview==null)for(OfflineRoadStore.Area a:corridor){preview=previewFor(a,now);if(preview!=null)break;}
+        if(preview==null){frame.put("roadsState",offlineStatus);return;}
+        frame.put("savedRoads",true);frame.put("mapPreview",true);
+        frame.put("previewLon",preview.lon);frame.put("previewLat",preview.lat);
+        frame.put("roadsState","Saved roads · GPS unavailable");
+        RoadFrames.attach(frame,preview.roads);
+    }
     void attach(JSONObject frame,double lon,double lat)throws JSONException{
         OfflineRoadStore.Area area=savedAt(lon,lat);
         if(area!=null){RoadFrames.attach(frame,RoadGeometry.nearby(area.segments,lon,lat));frame.put("roadsState",area==savedArea?"Saved local roads":"Saved journey roads");frame.put("savedRoads",true);return;}

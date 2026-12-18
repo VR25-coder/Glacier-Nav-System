@@ -1,8 +1,8 @@
-# GLACIER NAV v0.5.7 — Share & Ride / Saved Journey
+# GLACIER NAV v0.5.8 — Share & Ride / Saved Journey
 
 One Android 10+ application, two modes: Admin on the Samsung Galaxy S24 FE and Nav on the Redmi Note 7S. The receiver offers a full online geographic map with automatic lightweight vector fallback, using actual OSRM route coordinates. It is inspired by the general working principle of small motorcycle navigation displays, not a copy of any proprietary protocol. It does not mirror Google Maps. It now adds a bounded layer of actual nearby roads, not a complete street map.
 
-## New in v0.5.7 — share a destination, save the journey
+## New in v0.5.8 — share a destination, save the journey
 
 ### One-time setup (parked)
 - Install the same APK on both phones **as an update**, with the same signing certificate. The old `offline-roads-v1.bin` file and its format are retained. Uninstalling or clearing app data deletes it; do not do that if you want to keep the downloaded area. A new GitHub debug signer may force reinstallation; in that case the area will need to be downloaded again. Use a stable signing key for future versions.
@@ -14,7 +14,7 @@ One Android 10+ application, two modes: Admin on the Samsung Galaxy S24 FE and N
 - The planned route geometry and maneuver instructions are archived separately, privately, for seven days. With a valid GPS fix near the saved route, **Ride → Resume saved journey** can restore the route even without internet. Live GPS and sharing are still required. A new route or reroute needs internet; no offline route calculation or guarantee of full road coverage. After a failed or partial download you may resume the journey while parked to retry missing areas; repeated requests are subject to provider limits. The clear-road-cache control deletes both saved road caches, not the separate last route archive.
 - Check actual road signs and original instruments; never depend solely on this unvalidated prototype. No interaction while riding. Android compilation, real Google links, provider downloads, and physical-device testing remain pending. Eleven pure-Java core suites pass (including shared links, corridor coverage and archive round trip).
 
-Older version notes below are historical; v0.5.7 behavior above supersedes prior descriptions of offline storage, map selection, and manual destination entry.
+Older version notes below are historical; v0.5.8 behavior above supersedes prior descriptions of offline storage, map selection, and manual destination entry.
 
 ## New in v0.5.5 — saved road area and Maps alerts
 - With nearby roads enabled, start live sharing while parked and wait for accurate GPS. Open **Ride → Saved road area → Download nearby roads**. The confirmation sends an approximately 10 × 10 km bounding area to the existing public Overpass endpoint. The downloaded road segments are stored in private app storage, remain available after a service/app restart, and are eligible for reuse for seven days. Use **Clear saved roads** while sharing to delete the local area. One saved area at a time; a failed download retains the previous area. No full offline tile map or routing graph is downloaded.
@@ -77,3 +77,10 @@ Route data: © OpenStreetMap contributors (https://www.openstreetmap.org/copyrig
 - Without a key: Admin → Ride → Search in Google Maps (no API key). Enter a place/address, open the official Google Maps app (or browser), select a pin, copy its explicit latitude/longitude, return to GLACIER, tap Paste copied coordinates, and set destination. Explicit Google Maps URLs with numeric query/q/destination coordinates are accepted; opaque short links and camera-center URLs are intentionally rejected. Google Places autocomplete is not embedded.
 - The original OpenStreetMap picker remains usable without any Google credentials. GLACIER still calculates the route with OSRM and displays OSM roads; Google Maps alerts mode remains separate. Saved road area, full-map mode, Bluetooth/Wi-Fi, call/music and Android 10 minimum remain unchanged.
 - For the embedded picker, follow GITHUB_BUILD.md. No API key is included. The Google Maps app launch/coordinate-paste path does not require an API key. The Google SDK dependency is added for the optional picker; actual APK compilation, Google service authentication and device tests are pending.
+
+## GPS-independent saved-map preview (0.5.8)
+- The original 0.5.7 sender only attached cached roads with a fresh GPS fix, and the receiver cleared its camera without one. Now live sharing sends a static, north-up viewport from the existing unexpired downloaded local area (or a saved journey area), even before the first GPS fix. The bounded road packet shows a local portion of the download, not a full 10 × 10 km overview. No live marker, route highlight, speed estimate or live direction is manufactured.
+- When a fresh accurate GPS fix arrives, the normal moving-map renderer resumes automatically and the saved road layer is selected by actual location. If GPS is outside the saved area, the usual online nearby-road logic applies. This does not turn a saved road cache into offline routing.
+- Admin displays GPS accuracy when known; the dashboard distinguishes no fix, weak fix, stale fix and saved-area status. A fresh last-known GPS fix may be used at sharing startup. Live navigation still requires a fix no older than 6 seconds and accuracy of 50 m or better.
+- Enable nearby roads and run live (not demo) sharing. Update both phones using the same signing key to keep private saved maps. A cache older than seven days or missing/corrupt data still requires another download. No change to destination link parsing or corridor limits.
+- Verify while parked: connect both phones with a previously saved road area, block GPS reception indoors, confirm a static preview and no live marker; go outside with precise location enabled and confirm a moving map appears when the GPS fix is accepted. Share a destination and check route status. Android compilation and device verification are pending.

@@ -41,7 +41,7 @@ final class RouteEngine {
     RouteEngine(Context context,boolean enabled){archive=new AtomicFile(new File(context.getFilesDir(),"journey-route-v1.bin"));this.enabled=enabled;executor.scheduleWithFixedDelay(()->{try{tick();}catch(Exception e){if(active!=null&&!closed)pending("Routing update failed · check primary phone");}},0,1,TimeUnit.SECONDS);}
     void location(Location l){fix=new Location(l);}
     void close(){closed=true;executor.shutdownNow();}
-    static boolean fresh(Location l){return l!=null&&l.hasAccuracy()&&l.getAccuracy()<=50&&SystemClock.elapsedRealtime()-l.getElapsedRealtimeNanos()/1000000L<=6000;}
+    static boolean fresh(Location l){if(l==null||!l.hasAccuracy()||!Float.isFinite(l.getAccuracy())||l.getAccuracy()<=0||l.getAccuracy()>50||!RoadGeometry.coordinate(l.getLongitude(),l.getLatitude()))return false;long age=SystemClock.elapsedRealtime()-l.getElapsedRealtimeNanos()/1000000L;return age>=0&&age<=6000;}
     void pending(String message){status=message;snapshot=new Snapshot(active,route,"UNKNOWN","—",message,true,-1,-1,matched?progress:0);}
     void tick(){
         if(closed)return;Target t=target;
@@ -76,7 +76,7 @@ final class RouteEngine {
         String coords=String.format(Locale.US,"%.6f,%.6f;%.6f,%.6f",l.getLongitude(),l.getLatitude(),t.lon,t.lat);
         URL u=new URL(t.endpoint+"/route/v1/driving/"+coords+"?steps=true&overview=full&geometries=geojson&alternatives=false");
         if(!u.getProtocol().equals("https"))throw new IOException("HTTPS required");
-        HttpURLConnection c=(HttpURLConnection)u.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(12000);c.setRequestProperty("User-Agent","GLACIER-NAV/0.5.7 (personal prototype)");c.setRequestProperty("Accept","application/json");
+        HttpURLConnection c=(HttpURLConnection)u.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(12000);c.setRequestProperty("User-Agent","GLACIER-NAV/0.5.8 (personal prototype)");c.setRequestProperty("Accept","application/json");
         String raw;try{if(c.getResponseCode()!=200)throw new IOException("Routing HTTP "+c.getResponseCode());try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>4*1024*1024)throw new IOException("Route too large");out.write(b,0,n);}raw=out.toString(StandardCharsets.UTF_8.name());}}finally{c.disconnect();}
         JSONObject root=new JSONObject(raw);if(!"Ok".equals(root.optString("code")))throw new IOException("No route");JSONObject r=root.getJSONArray("routes").getJSONObject(0);JSONArray a=r.getJSONObject("geometry").getJSONArray("coordinates");
         if(a.length()<2||a.length()>20000)throw new IOException("Route outside prototype size limit");

@@ -29,6 +29,6 @@ final class SharedDestination {
         throw new IllegalArgumentException();
     }
     static String redirect(URI u)throws Exception{
-        if(!allowed(u)||!shortLink(u))throw new IllegalArgumentException();HttpURLConnection c=(HttpURLConnection)u.toURL().openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestProperty("User-Agent","GLACIER-NAV/0.5.7");int code=c.getResponseCode();return code==301||code==302||code==303||code==307||code==308?c.getHeaderField("Location"):null;}finally{c.disconnect();}
+        if(!allowed(u)||!shortLink(u))throw new IllegalArgumentException();HttpURLConnection c=(HttpURLConnection)u.toURL().openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestProperty("User-Agent","GLACIER-NAV/0.5.8");int code=c.getResponseCode();return code==301||code==302||code==303||code==307||code==308?c.getHeaderField("Location"):null;}finally{c.disconnect();}
     }
 }

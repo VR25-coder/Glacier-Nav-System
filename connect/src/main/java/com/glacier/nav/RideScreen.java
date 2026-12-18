@@ -36,11 +36,21 @@ final class RideScreen extends FrameLayout {
         void text(Canvas c,String s,float x,float y,float size,int color,boolean bold){p.setStyle(Paint.Style.FILL);p.setColor(color);p.setTextSize(size);p.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));c.drawText(s,x,y,p);}
         void stroke(Canvas c,Path q,int color,float width){p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(width);p.setColor(color);c.drawPath(q,p);p.setStyle(Paint.Style.FILL);}
         @Override protected void onDraw(Canvas c){super.onDraw(c);float w=getWidth(),h=getHeight();if(w<1||h<1)return;float u=h/196f;long now=SystemClock.elapsedRealtime();boolean fresh=current!=null&&now-lastFrame<=5000;boolean day=Calendar.getInstance().get(Calendar.HOUR_OF_DAY)>=6&&Calendar.getInstance().get(Calendar.HOUR_OF_DAY)<18;int ink=day?0xff162333:0xffe5f1fc;boolean waiting=fresh&&current.optBoolean("navWaiting");
-            c.drawColor(day?0xffe9eef1:0xff0d1824);if(!fresh||!camera.initialized){text(c,!fresh?"Connection lost":"Waiting for accurate GPS",12*u,66*u,19*u,ink,true);text(c,"Live route unavailable",12*u,88*u,11*u,ink,false);if(fresh)postInvalidateDelayed(250);return;}
-            double t=camera.fraction(now);double[] pos=camera.position(now);double lon=pos[0],lat=pos[1],bearing=camera.bearing(now),ahead=camera.zoom(now);
-            float cx=w*.50f,cy=h*.73f;double scale=h*.64/ahead;
+            c.drawColor(day?0xffe9eef1:0xff0d1824);
+            boolean preview=fresh&&SavedMapPreview.validViewport(current.optBoolean("mapPreview"),current.optBoolean("gpsValid"),current.optDouble("previewLon"),current.optDouble("previewLat"),roads.length);
+            if(!fresh||(!camera.initialized&&!preview)){text(c,!fresh?"Connection lost":"Waiting for accurate GPS",12*u,66*u,19*u,ink,true);text(c,fresh?current.optString("gpsState","Live GPS unavailable"):"Live route unavailable",12*u,88*u,11*u,ink,false);if(fresh){text(c,current.optString("roadsState","No saved roads received"),12*u,107*u,10*u,ink,false);postInvalidateDelayed(250);}return;}
+            double t=preview?1:camera.fraction(now);double[] pos=preview?new double[]{current.optDouble("previewLon"),current.optDouble("previewLat")}:camera.position(now);double lon=pos[0],lat=pos[1],bearing=preview?0:camera.bearing(now),ahead=preview?900:camera.zoom(now);
+            float cx=w*.50f,cy=h*(preview?.50f:.73f);double scale=h*.64/ahead;
             // Actual OSM context, projected with the same animated camera as the route.
             for(double[] road:roads){double[] a=VectorRoute.offset(road[0],road[1],lon,lat),b=VectorRoute.offset(road[2],road[3],lon,lat);a=VectorRoute.rotate(a[0],a[1],bearing);b=VectorRoute.rotate(b[0],b[1],bearing);path.reset();path.moveTo((float)(cx+a[0]*scale),(float)(cy-a[1]*scale));path.lineTo((float)(cx+b[0]*scale),(float)(cy-b[1]*scale));stroke(c,path,day?0xffc3c9ca:0xff263746,(road[4]>0?8f:5f)*u);stroke(c,path,day?(road[4]>0?0xfffdf0ce:0xfff9faf9):(road[4]>0?0xff607480:0xff415461),(road[4]>0?6f:3.6f)*u);}
+            if(preview){
+                // Never draw a live marker, route arrow, turn distance or ETA on a static preview.
+                p.setStyle(Paint.Style.FILL);p.setColor(day?0xeef5f7fa:0xee0d1824);c.drawRoundRect(5*u,3*u,Math.min(w-5*u,280*u),40*u,4*u,4*u,p);
+                text(c,"SAVED MAP PREVIEW · NORTH UP",10*u,16*u,12*u,ink,true);
+                text(c,"GPS unavailable · not your live position",10*u,31*u,10*u,ink,false);
+                text(c,"© OpenStreetMap contributors",9*u,h-5*u,8*u,ink,false);
+                postInvalidateDelayed(250);return;
+            }
             // Show traveled route in a muted color; highlight the actual road ahead.
             path.reset();for(int i=0;i<geometry.length;i++){double[] en=VectorRoute.offset(geometry[i][0],geometry[i][1],lon,lat),rot=VectorRoute.rotate(en[0],en[1],bearing);float x=(float)(cx+rot[0]*scale),y=(float)(cy-rot[1]*scale);if(i==0)path.moveTo(x,y);else path.lineTo(x,y);}
             if(geometry.length>=2){
