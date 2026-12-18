@@ -15,6 +15,7 @@ import java.io.ByteArrayOutputStream;
 public final class MirrorService extends Service {
     static volatile boolean active, connected;
     static volatile byte[] latest;
+    static void stopFrames(){active=false;latest=null;}
     private HandlerThread worker;
     private Handler handler;
     private MediaProjection projection;
@@ -22,7 +23,7 @@ public final class MirrorService extends Service {
     private ImageReader reader;
     private int width,height,density;
     private long lastFrame;
-    private boolean contentVisible=true;
+    private volatile boolean contentVisible=true;
     private volatile boolean closing;
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent i,int flags,int id){
@@ -81,7 +82,7 @@ public final class MirrorService extends Service {
                 raw.copyPixelsFromBuffer(plane.getBuffer());
                 clean=padded==w?raw:Bitmap.createBitmap(raw,0,0,w,h);
                 ByteArrayOutputStream out=new ByteArrayOutputStream();out.write(77);
-                if(clean.compress(Bitmap.CompressFormat.JPEG,65,out)&&out.size()<WifiLink.MAX-16&&active&&connected&&!closing)latest=out.toByteArray();
+                if(clean.compress(Bitmap.CompressFormat.JPEG,65,out)&&out.size()<WifiLink.MAX-16&&active&&connected&&contentVisible&&!closing)latest=out.toByteArray();
             }finally{if(clean!=null&&clean!=raw)clean.recycle();raw.recycle();}
         }catch(RuntimeException ignored){}
     }

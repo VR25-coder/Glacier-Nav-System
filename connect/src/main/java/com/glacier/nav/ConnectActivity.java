@@ -39,6 +39,8 @@ public class ConnectActivity extends Activity {
     private DashboardView dashboard;
     private RideScreen rideScreen;
     private boolean wifi;
+    private boolean mirrorPreferred;
+    private Button ecoModeButton, mirrorModeButton;
     private WifiReceiver wifiReceiver;
     private TextView networkLabel,routeLabel;
     private Receiver receiver;
@@ -53,7 +55,7 @@ public class ConnectActivity extends Activity {
     private final Handler h=new Handler(Looper.getMainLooper());
     private final Runnable tick=new Runnable(){public void run(){updateStatus();h.postDelayed(this,500);}};
     private final Runnable localDemo=new Runnable(){public void run(){if(demo&&dashboard!=null){rideScreen.frame(VectorFrames.demo(SystemClock.elapsedRealtime()));h.postDelayed(this,1000);}}};
-    @Override public void onCreate(Bundle b){super.onCreate(b);admin=getPreferences(0).getBoolean("admin_mode",true);wifi=getPreferences(0).getBoolean("wifi_mode",true);showSetup();acceptShare(getIntent());}
+    @Override public void onCreate(Bundle b){super.onCreate(b);admin=getPreferences(0).getBoolean("admin_mode",true);wifi=getPreferences(0).getBoolean("wifi_mode",true);mirrorPreferred=getPreferences(0).getBoolean("mirror_preferred",false);showSetup();acceptShare(getIntent());}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);acceptShare(i);}
     private String pendingMapsUri;
     private static final int MIRROR_REQUEST=641;
@@ -73,7 +75,7 @@ public class ConnectActivity extends Activity {
                 if(launch==null){Ui.toast(this,"Share a valid Google Maps destination link.");return;}
                 if(backup!=null)setTarget(backup[0],backup[1],getPreferences(0).getString("route_endpoint",RouteEngine.DEMO_ENDPOINT),false);
                 else{RouteEngine.target=null;if(PhoneService.activeRoads!=null)PhoneService.activeRoads.plan(null);}
-                requestMirror(launch);
+                if(mirrorPreferred)requestMirror(launch);else startEco(launch);
             });
         },"glacier-share-link").start();
     }
@@ -82,8 +84,32 @@ public class ConnectActivity extends Activity {
         Intent i=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(uri));i.setPackage("com.google.android.apps.maps");
         try{startActivity(i);}catch(ActivityNotFoundException e){Ui.toast(this,"Install or enable Google Maps.");}
     }
+    private void selectMode(boolean mirror){
+        mirrorPreferred=mirror;getPreferences(0).edit().putBoolean("mirror_preferred",mirror).apply();
+        if(!mirror){MirrorService.stopFrames();stopService(new Intent(this,MirrorService.class));}
+        updateModeLabel();
+    }
+    private void startEco(String launch){
+        if(!admin)return;
+        selectMode(false);
+        if(PhoneService.demoSharing){Ui.toast(this,"Stop demo sharing first.");}
+        else if(!PhoneService.sharing)startSharing(false);
+        if(launch!=null)launchMaps(launch);
+    }
+    private void updateModeLabel(){
+        if(routeLabel==null)return;
+        String status;
+        if(!mirrorPreferred)status="Eco · "+(PhoneService.sharing&&!PhoneService.demoSharing?"live data sharing":"ready to start")+" · "+(RouteEngine.target!=null?"independent backup route":"Google Maps alerts + street map");
+        else if(MirrorService.active)status=MirrorService.connected?"App mirror · dashboard connected":"App mirror · waiting for Wi-Fi dashboard";
+        else status="App mirror selected · not capturing (Eco map fallback)";
+        if(!status.contentEquals(routeLabel.getText()))routeLabel.setText(status);
+        if(ecoModeButton!=null)ecoModeButton.setSelected(!mirrorPreferred);
+        if(mirrorModeButton!=null)mirrorModeButton.setSelected(mirrorPreferred);
+    }
     private void requestMirror(String launch){
         if(!admin)return;
+        selectMode(true);
+        if(!NavMode.appCaptureSupported(Build.VERSION.SDK_INT)){selectMode(false);Ui.toast(this,"App-only sharing requires supported Android 14 or newer. Eco mode selected.");startEco(launch);return;}
         if(MirrorService.active){if(launch!=null)launchMaps(launch);else Ui.toast(this,"Mirroring active. Return to Google Maps.");return;}
         if(!wifi||!validWifiKey()){Ui.toast(this,"Set up the private Wi-Fi link on both phones to mirror Google Maps.");if(launch!=null)launchMaps(launch);else adminTab(1);return;}
         if(PhoneService.demoSharing){Ui.toast(this,"Stop demo sharing first.");if(launch!=null)launchMaps(launch);return;}
@@ -96,19 +122,23 @@ public class ConnectActivity extends Activity {
             startSharing(false);
         }
         pendingMapsUri=launch;
-        Ui.toast(this,"Choose Google Maps only in Android's screen-sharing dialog. Keep Maps visible while riding.");
-        try{startActivityForResult(getSystemService(android.media.projection.MediaProjectionManager.class).createScreenCaptureIntent(),MIRROR_REQUEST);}
-        catch(RuntimeException e){pendingMapsUri=null;Ui.toast(this,"Screen sharing unavailable");launchMaps(launch);}
+        new android.app.AlertDialog.Builder(this).setTitle("Share Google Maps only")
+            .setMessage("In the Android chooser select A single app, then Google Maps. Never select Entire screen. If single-app capture is unavailable, cancel and use Eco. Android does not report the selected app to GLACIER.")
+            .setPositiveButton("Open Android chooser",(dialog,which)->{
+                try{startActivityForResult(getSystemService(android.media.projection.MediaProjectionManager.class).createScreenCaptureIntent(),MIRROR_REQUEST);}
+                catch(RuntimeException e){pendingMapsUri=null;selectMode(false);Ui.toast(this,"App capture unavailable; Eco mode selected.");launchMaps(launch);}
+            }).setNegativeButton("Use Eco",(dialog,which)->{pendingMapsUri=null;startEco(launch);})
+            .setOnCancelListener(dialog->{pendingMapsUri=null;selectMode(false);}).show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);if(request!=MIRROR_REQUEST)return;
         String launch=pendingMapsUri;pendingMapsUri=null;
-        if(result==RESULT_OK&&data!=null&&admin){
+        if(result==RESULT_OK&&data!=null&&admin&&mirrorPreferred){
             try{startForegroundService(new Intent(this,MirrorService.class).putExtra("result",result).putExtra("consent",data));
                 // Launch only after foreground projection initialization has been requested.
                 if(launch!=null)h.postDelayed(()->{if(!isFinishing()&&!isDestroyed())launchMaps(launch);},350);
             }catch(RuntimeException e){Ui.toast(this,"Could not start mirroring");launchMaps(launch);}
-        }else{Ui.toast(this,"Screen sharing not granted");launchMaps(launch);}
+        }else{selectMode(false);Ui.toast(this,"Screen sharing not granted · Eco mode");launchMaps(launch);}
     }
     private void setTarget(double lat,double lon,String endpoint,boolean resume){RouteEngine.target=new RouteEngine.Target(lat,lon,endpoint,resume);RouteEngine.status="Waiting for accurate GPS";getPreferences(0).edit().putString("journey_lat",Double.toString(lat)).putString("journey_lon",Double.toString(lon)).putString("journey_endpoint",endpoint).apply();}
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -161,10 +191,15 @@ public class ConnectActivity extends Activity {
         adminSummary=label("",13,MUTED,false);add(session,adminSummary,-2,5);sharingSwitch=null;
         adminShareAction=adminButton("Start live sharing",()->{long now=SystemClock.elapsedRealtime();if(now-lastShareTap<1000)return;lastShareTap=now;if(PhoneService.sharing){stopService(new Intent(this,MirrorService.class));stopService(new Intent(this,PhoneService.class));}else startSharing(false);},true);add(session,adminShareAction,-2,12);
         adminButton(session,"Connection setup",()->adminTab(1));
-        LinearLayout route=adminCard(ride,"Google Maps navigation","Start directions in Google Maps, then enable mirroring while parked. Or share a destination from Google Maps to GLACIER NAV. Select Google Maps in Android's capture dialog; Wi-Fi is required.");
-        routeLabel=label("Mirror stopped",14,WHITE,false);add(route,routeLabel,-2,8);
-        add(route,adminButton("Start Google Maps mirror",()->requestMirror(null),true),-2,10);
-        adminButton(route,"Stop screen mirroring",()->stopService(new Intent(this,MirrorService.class)));
+        LinearLayout route=adminCard(ride,"Navigation mode","Choose while parked. Share a Google Maps destination link for an independent backup route. Eco uses no screen capture; app mirror requires Wi-Fi and Android single-app sharing.");
+        routeLabel=label("",14,WHITE,false);add(route,routeLabel,-2,8);
+        ecoModeButton=adminButton("Eco navigation · no screen capture",()->startEco(null),true);add(route,ecoModeButton,-2,10);
+        mirrorModeButton=adminButton("Google Maps only · start mirror",()->requestMirror(null),false);add(route,mirrorModeButton,-2,8);
+        add(route,label("Eco's independently calculated route may differ from Google Maps. For Google Maps alerts without a second route, clear the backup route. Enable notification access.",12,MUTED,false),-2,5);
+        adminButton(route,"Google Maps alerts only / clear backup route",()->{
+            RouteEngine.target=null;RouteEngine.status="No backup route";if(PhoneService.activeRoads!=null)PhoneService.activeRoads.plan(null);
+            getPreferences(0).edit().remove("journey_lat").remove("journey_lon").remove("journey_endpoint").apply();startEco(null);
+        });
         adminButton(route,"Open Google Maps",()->launchMaps("geo:0,0"));
         LinearLayout offline=adminCard(ride,"Saved road area","Keep your downloaded 10 × 10 km area. With nearby roads enabled, journey roads download in batches automatically after route calculation. Wait for ready status before riding. Not an offline routing engine.");
         offlineLabel=label("Start live sharing to manage saved roads",13,MUTED,false);add(offline,offlineLabel,-2,6);
@@ -224,10 +259,10 @@ public class ConnectActivity extends Activity {
         caller=null;diagnostics=null;routeLabel=null;pairButtons(content,"START DASHBOARD",()->startDashboard(false),"PREVIEW DASHBOARD",()->startDashboard(true));TextView note=label(wifi?"Join the primary phone hotspot, enter the same secret key, then start dashboard. Back returns to setup while parked.":"Choose your primary phone. Press Android Back while parked to return to setup.",12,MUTED,false);add(content,note,-2,8);
         refresh();building=false;updateStatus();
     }
-    private void showSettings(){new android.app.AlertDialog.Builder(this).setTitle("GLACIER NAV · Settings").setItems(new String[]{"Bluetooth settings","Notification access (Admin)","App permissions","About this prototype"},(d,w)->{if(w==0)Ui.settings(this);else if(w==1)startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));else if(w==2)startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));else new android.app.AlertDialog.Builder(this).setTitle("GLACIER NAV V0.6.0").setMessage("One app, two roles. Android 10+. Google Maps screen mirroring over private Wi-Fi; saved road map and telemetry over Wi-Fi or Bluetooth, GPS speed, music and incoming-call duration. Clock: 12-hour. Use the helmet intercom for audio and call controls. Configure only while parked.").setPositiveButton("OK",null).show();}).setNegativeButton("Close",null).show();}
+    private void showSettings(){new android.app.AlertDialog.Builder(this).setTitle("GLACIER NAV · Settings").setItems(new String[]{"Bluetooth settings","Notification access (Admin)","App permissions","About this prototype"},(d,w)->{if(w==0)Ui.settings(this);else if(w==1)startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));else if(w==2)startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));else new android.app.AlertDialog.Builder(this).setTitle("GLACIER NAV V0.6.1").setMessage("One app, two roles. Android 10+. Eco local map and data sync over Wi-Fi or Bluetooth; optional Google Maps app capture over private Wi-Fi, GPS speed, music and incoming-call duration. Clock: 12-hour. Use the helmet intercom for audio and call controls. Configure only while parked.").setPositiveButton("OK",null).show();}).setNegativeButton("Close",null).show();}
     private String peerKey(){return admin?"admin_peer":"nav_peer";}
     private void refresh(){if(picker!=null&&dashboard==null)devices=Ui.paired(this,picker,getPreferences(0).getString(peerKey(),""));}
-    private void updateStatus(){if(dashboard!=null||status==null||building)return;boolean connected=admin&&PhoneService.sharing&&PhoneService.status.equals("Dashboard connected");status.setText(admin?PhoneService.status:"Ready to receive · start dashboard");status.setTextColor(connected?GREEN:MUTED);try{BluetoothAdapter a=Ui.adapter(this);boolean on=Ui.btAllowed(this)&&a!=null&&a.isEnabled();bluetoothStatus.setText("BLUETOOTH     "+(on?"● ON":"○ OFF / PERMISSION NEEDED")+"   ›");bluetoothStatus.setTextColor(on?GREEN:WHITE);}catch(Exception ignored){bluetoothStatus.setText("BLUETOOTH · open settings");}if(sharingSwitch!=null){updatingSwitch=true;sharingSwitch.setChecked(PhoneService.sharing);updatingSwitch=false;}if(networkLabel!=null)networkLabel.setText(wifi?(admin?"Wi-Fi hotspot · port "+WifiLink.PORT+" · address shown after starting sharing":"Wi-Fi host: "+getPreferences(0).getString("wifi_host","Auto (hotspot gateway)")):"Bluetooth moving route · select paired phone");if(routeLabel!=null){routeLabel.setText(MirrorService.active?(MirrorService.connected?"Google Maps mirror active · dashboard connected":"Mirror active · waiting for Wi-Fi dashboard"):"Mirror stopped · saved street map remains available");}if(offlineLabel!=null){NearbyRoads r=PhoneService.activeRoads;offlineLabel.setText(r==null?"Start live sharing to manage saved roads":r.offlineStatus+"\n"+r.corridorStatus+"\n"+RouteEngine.archiveStatus);}if(diagnostics!=null)diagnostics.setText("Notification access: "+(RideNotifications.available?"active":"not connected")+"\nMaps diagnostics (local only):\n"+RideNotifications.mapsDiagnostic);updateAdminReadiness();}
+    private void updateStatus(){if(dashboard!=null||status==null||building)return;boolean connected=admin&&PhoneService.sharing&&PhoneService.status.equals("Dashboard connected");status.setText(admin?PhoneService.status:"Ready to receive · start dashboard");status.setTextColor(connected?GREEN:MUTED);try{BluetoothAdapter a=Ui.adapter(this);boolean on=Ui.btAllowed(this)&&a!=null&&a.isEnabled();bluetoothStatus.setText("BLUETOOTH     "+(on?"● ON":"○ OFF / PERMISSION NEEDED")+"   ›");bluetoothStatus.setTextColor(on?GREEN:WHITE);}catch(Exception ignored){bluetoothStatus.setText("BLUETOOTH · open settings");}if(sharingSwitch!=null){updatingSwitch=true;sharingSwitch.setChecked(PhoneService.sharing);updatingSwitch=false;}if(networkLabel!=null)networkLabel.setText(wifi?(admin?"Wi-Fi hotspot · port "+WifiLink.PORT+" · address shown after starting sharing":"Wi-Fi host: "+getPreferences(0).getString("wifi_host","Auto (hotspot gateway)")):"Bluetooth moving route · select paired phone");updateModeLabel();if(offlineLabel!=null){NearbyRoads r=PhoneService.activeRoads;offlineLabel.setText(r==null?"Start live sharing to manage saved roads":r.offlineStatus+"\n"+r.corridorStatus+"\n"+RouteEngine.archiveStatus);}if(diagnostics!=null)diagnostics.setText("Notification access: "+(RideNotifications.available?"active":"not connected")+"\nMaps diagnostics (local only):\n"+RideNotifications.mapsDiagnostic);updateAdminReadiness();}
     private void requestPermissionsForRole(boolean demoOnly){ArrayList<String> list=new ArrayList<>();if(!wifi&&Build.VERSION.SDK_INT>=31&&!Ui.btAllowed(this))list.add(Manifest.permission.BLUETOOTH_CONNECT);if(admin&&!demoOnly){if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){list.add(Manifest.permission.ACCESS_COARSE_LOCATION);list.add(Manifest.permission.ACCESS_FINE_LOCATION);}if(checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED)list.add(Manifest.permission.READ_PHONE_STATE);}if(admin&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)list.add(Manifest.permission.POST_NOTIFICATIONS);if(list.isEmpty()){refresh();Ui.toast(this,"Required permissions already granted.");}else requestPermissions(list.toArray(new String[0]),5);}
     private String selectedPeer(){if(!Ui.btAllowed(this)){requestPermissionsForRole(false);return null;}int i=picker==null?-1:picker.getSelectedItemPosition();if(i<0||i>=devices.size()){refresh();Ui.toast(this,"Pair and select the other phone first (not your intercom).");return null;}String peer=devices.get(i).getAddress();getPreferences(0).edit().putString(peerKey(),peer).apply();return peer;}
     private void startSharing(boolean demoOnly){if(PhoneService.sharing){Ui.toast(this,"Sharing is already running. Stop it before changing settings.");return;}if((!wifi&&!Ui.btAllowed(this))||(!demoOnly&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)){requestPermissionsForRole(demoOnly);Ui.toast(this,"Grant permissions, then start sharing again.");return;}String peer=wifi?"":selectedPeer();if(peer==null)return;if(wifi&&!validWifiKey()){wifiSettings();return;}if(!demoOnly&&!RideNotifications.available)Ui.toast(this,"Notification access optional for music and call information");if(!demoOnly&&!getSystemService(android.location.LocationManager.class).isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)){Ui.toast(this,"Enable phone location first.");return;}boolean share=caller!=null&&caller.isChecked();if(share&&!demoOnly&&checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED){requestPermissionsForRole(false);Ui.toast(this,"Grant Phone permission for call timing, then start again.");return;}try{startForegroundService(new Intent(this,PhoneService.class).putExtra("peer",peer).putExtra("demo",demoOnly).putExtra("caller",share).putExtra("nearbyRoads",getPreferences(0).getBoolean("nearby_roads",true)).putExtra("wifi",wifi).putExtra("wifiKey",getPreferences(0).getString("wifi_key","")));if(!demoOnly)getPreferences(0).edit().putBoolean("live_setup_done",true).putBoolean("live_wifi",wifi).putString("live_peer",peer).apply();}catch(Exception e){Ui.toast(this,"Unable to start: "+e.getMessage());}}
@@ -242,7 +277,7 @@ public class ConnectActivity extends Activity {
     @Override public void onBackPressed(){if(dashboard!=null)showSetup();else if(admin&&adminPage!=0)adminTab(0);else super.onBackPressed();}
     private void stopReceiver(){demo=false;h.removeCallbacks(localDemo);if(receiver!=null){receiver.end();receiver=null;}if(wifiReceiver!=null){wifiReceiver.end();wifiReceiver=null;}if(rideScreen!=null){rideScreen.dispose();rideScreen=null;}dashboard=null;}
     @Override protected void onDestroy(){h.removeCallbacks(tick);stopReceiver();super.onDestroy();}
-    private void chooseTransport(){if(PhoneService.sharing){Ui.toast(this,"Stop sharing first.");return;}new android.app.AlertDialog.Builder(this).setTitle("Dashboard connection").setSingleChoiceItems(new String[]{"Wi-Fi (Google Maps mirror · recommended)","Bluetooth (saved map + telemetry only)"},wifi?0:1,(d,i)->{wifi=i==0;getPreferences(0).edit().putBoolean("wifi_mode",wifi).apply();d.dismiss();showSetup();}).setNegativeButton("Cancel",null).show();}
+    private void chooseTransport(){if(PhoneService.sharing){Ui.toast(this,"Stop sharing first.");return;}new android.app.AlertDialog.Builder(this).setTitle("Dashboard connection").setSingleChoiceItems(new String[]{"Wi-Fi (Google Maps mirror · recommended)","Bluetooth (Eco navigation + telemetry)"},wifi?0:1,(d,i)->{wifi=i==0;getPreferences(0).edit().putBoolean("wifi_mode",wifi).apply();d.dismiss();showSetup();}).setNegativeButton("Cancel",null).show();}
     private boolean validWifiKey(){return getPreferences(0).getString("wifi_key","").matches("[0-9a-fA-F]{32}");}
     private void wifiSettings(){if(PhoneService.sharing){Ui.toast(this,"Stop sharing before changing Wi-Fi settings.");return;}LinearLayout l=vertical();l.setPadding(dp(18),dp(8),dp(18),dp(8));TextView note=label(admin?"Turn on your Samsung mobile hotspot. Generate a private key and copy it to the bike phone. Do not post the key publicly.":"Join the Samsung hotspot. Enter its private key. Leave address blank for the hotspot gateway, or enter the address shown in Admin.",14,MUTED,false);add(l,note,-2,5);EditText key=new EditText(this);key.setSingleLine(true);key.setText(getPreferences(0).getString("wifi_key",""));key.setHint("32-character secret key");add(l,key,-2,6);if(admin)button(l,"GENERATE RANDOM KEY",()->key.setText(WifiLink.newKey()));EditText host=new EditText(this);host.setSingleLine(true);host.setHint("Admin IPv4 address (optional)");host.setText(getPreferences(0).getString("wifi_host",""));if(!admin)add(l,host,-2,6);android.app.AlertDialog dlg=new android.app.AlertDialog.Builder(this).setTitle("Private Wi-Fi link").setView(l).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();dlg.setOnShowListener(x->dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String k=key.getText().toString().trim(),a=host.getText().toString().trim();if(!k.matches("[0-9a-fA-F]{32}")){key.setError("Use exactly 32 hex characters");return;}if(!admin&&!a.isEmpty()&&!isPrivateHost(a)){host.setError("Enter local private IPv4 address");return;}getPreferences(0).edit().putString("wifi_key",k).putString("wifi_host",a).apply();dlg.dismiss();updateStatus();}));dlg.show();}
     static boolean isPrivateHost(String a){if(!a.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}"))return false;try{InetAddress ip=InetAddress.getByName(a);return ip instanceof Inet4Address&&ip.isSiteLocalAddress();}catch(Exception e){return false;}}
