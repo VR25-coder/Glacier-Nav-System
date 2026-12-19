@@ -42,7 +42,7 @@ final class RouteEngine {
     void location(Location l){fix=new Location(l);}
     void close(){closed=true;executor.shutdownNow();}
     static boolean fresh(Location l){if(l==null||!l.hasAccuracy()||!Float.isFinite(l.getAccuracy())||l.getAccuracy()<=0||l.getAccuracy()>50||!RoadGeometry.coordinate(l.getLongitude(),l.getLatitude()))return false;long age=SystemClock.elapsedRealtime()-l.getElapsedRealtimeNanos()/1000000L;return age>=0&&age<=6000;}
-    void pending(String message){status=message;snapshot=new Snapshot(active,route,"UNKNOWN","—",message,true,-1,-1,matched?progress:0);}
+    void pending(String message){status=message;Snapshot old=snapshot;snapshot=new Snapshot(active,route,"UNKNOWN","—",message,true,-1,-1,matched?progress:0);if(old==null||old.target!=active||!old.instruction.equals(message))PhoneService.navigationPulse.signal();}
     void tick(){
         if(closed)return;Target t=target;
         if(t==null||!enabled){snapshot=null;active=null;route=null;return;}
@@ -61,10 +61,10 @@ final class RouteEngine {
         offCount=0;lastFixProcessed=l.getElapsedRealtimeNanos();progress=matched?Math.max(progress-15,m.along):m.along;matched=true;
         double length=route.cum[route.cum.length-1],remaining=Math.max(0,length-progress);
         double direct=RouteMath.meters(new double[]{l.getLongitude(),l.getLatitude()},new double[]{active.lon,active.lat});
-        if(remaining<=22&&direct<=45){status="Destination reached";snapshot=new Snapshot(active,route,"STRAIGHT","0 m","Destination reached",false,0,0,length);return;}
+        if(remaining<=22&&direct<=45){status="Destination reached";Snapshot old=snapshot;snapshot=new Snapshot(active,route,"STRAIGHT","0 m","Destination reached",false,0,0,length);if(old==null||!old.instruction.equals("Destination reached"))PhoneService.navigationPulse.signal();return;}
         Step step=route.steps[route.steps.length-1];for(Step s:route.steps){if(s.at>=progress-5){step=s;break;}}
         long seconds=Math.round(route.seconds*remaining/Math.max(1,length));status="Map route active";
-        snapshot=new Snapshot(active,route,step.direction,RouteMath.distance(Math.max(0,step.at-progress)),step.instruction,false,remaining,seconds,progress);
+        Snapshot old=snapshot;snapshot=new Snapshot(active,route,step.direction,RouteMath.distance(Math.max(0,step.at-progress)),step.instruction,false,remaining,seconds,progress);if(old==null||old.target!=active||old.route!=route||old.waiting||!old.direction.equals(step.direction)||!old.instruction.equals(step.instruction))PhoneService.navigationPulse.signal();
     }
     void fetch(Location l){lastRequest=SystemClock.elapsedRealtime();pending("Calculating route…");Target t=active;
         try{Route candidate=download(t,l);if(closed||target!=t)return;route=candidate;matched=false;offCount=0;save(t,candidate);if(onRoute!=null)onRoute.accept(candidate);}
