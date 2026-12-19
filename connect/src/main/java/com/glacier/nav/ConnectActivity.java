@@ -186,7 +186,7 @@ public class ConnectActivity extends Activity {
         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Search destination").setView(query)
             .setMessage("Search uses Android's geocoding service when available. Confirm the correct result before riding.")
             .setPositiveButton("Search",null).setNeutralButton("Map",(x,y)->openMapPicker()).setNegativeButton("Cancel",null).create();
-        dialog.setOnShowListener(x->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        dialog.setOnShowListener(shown->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String q=query.getText().toString().trim();if(q.length()<3||q.length()>160){query.setError("Enter 3–160 characters");return;}
             dialog.dismiss();int generation=++shareGeneration;Ui.toast(this,"Searching for destination…");
             new Thread(()->{
