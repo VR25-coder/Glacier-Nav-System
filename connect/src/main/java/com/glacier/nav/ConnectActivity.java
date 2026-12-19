@@ -69,27 +69,39 @@ public class ConnectActivity extends Activity {
         }
         setIntent(new Intent(this,ConnectActivity.class));
         if(input==null||input.length()==0){Ui.toast(this,"No location text received. Paste the Maps link inside GLACIER.");return;}
-        final String value=input.toString();
+        final String value=input.toString();final String subject=i.getStringExtra(Intent.EXTRA_SUBJECT);
         if(!admin){new android.app.AlertDialog.Builder(this).setTitle("Open Admin to navigate?")
             .setMessage("Use your primary phone to set destinations.")
-            .setPositiveButton("Open Admin",(d,w)->{switchRole(true);resolveDestination(value);}).setNegativeButton("Cancel",null).show();return;}
-        resolveDestination(value);
+            .setPositiveButton("Open Admin",(d,w)->{switchRole(true);resolveDestination(value,subject);}).setNegativeButton("Cancel",null).show();return;}
+        resolveDestination(value,subject);
     }
-    private void resolveDestination(String input){
+    private void resolveDestination(String input){resolveDestination(input,null);}
+    private void resolveDestination(String input,String subject){
         if(input==null||input.trim().isEmpty()||input.length()>8192){Ui.toast(this,"Enter one valid Maps link or coordinates.");return;}
         final int generation=++shareGeneration;adminTab(0);Ui.toast(this,"Resolving destination…");
         new Thread(()->{
-            double[] point=null;String name="";
-            try{point=SharedDestination.resolve(input,SharedDestination::redirect);}
-            catch(Exception ignored){try{name=SharedDestination.placeName(MapsLaunch.fromShare(input,SharedDestination::redirect));}catch(Exception ignored2){}}
-            final double[] resolved=point;final String place=name;
+            SharedDestination.Import attempt;
+            try{attempt=SharedDestination.inspect(input,SharedDestination::redirect);}
+            catch(Exception ex){attempt=new SharedDestination.Import(null,"","","Unsupported or ambiguous destination");}
+            final SharedDestination.Import imported=attempt;
             h.post(()->{
                 if(isFinishing()||isDestroyed()||generation!=shareGeneration||!admin)return;
-                if(resolved!=null){beginDestination(resolved[0],resolved[1]);return;}
-                if(!place.isEmpty()){searchDestination(place);return;}
-                new android.app.AlertDialog.Builder(this).setTitle("Could not resolve Maps link")
-                    .setMessage("The link did not provide usable coordinates. Share a dropped pin or search the place. Your current route remains active.")
-                    .setPositiveButton("Paste link / coordinates",(d,w)->coordinateEntry()).setNeutralButton("Search place",(d,w)->searchDestination()).setNegativeButton("Cancel",null).show();
+                if(imported.point!=null){beginDestination(imported.point[0],imported.point[1]);return;}
+                if(!imported.name.isEmpty()){searchDestination(imported.name);return;}
+                String suggested=subject==null?"":subject.trim();
+                if(suggested.length()>160||suggested.contains("://")||suggested.equalsIgnoreCase("Google Maps"))suggested="";
+                if(suggested.isEmpty()){
+                    String before=input.split("https://",2)[0].trim();
+                    if(before.length()>=3&&before.length()<=160&&!before.contains("://"))suggested=before;
+                }
+                final String hint=suggested;
+                android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this).setTitle("Confirm shared destination")
+                    .setMessage(imported.reason+". GLACIER cannot infer the pin from this link. Search and confirm the place or open the original link to copy the pin coordinates. Existing route preserved.")
+                    .setPositiveButton("Search place",(w,y)->searchDestination(hint))
+                    .setNegativeButton("Cancel",null);
+                if(!imported.link.isEmpty())dialog.setNeutralButton("Open original Maps link",(w,y)->launchMaps(imported.link));
+                else dialog.setNeutralButton("Paste coordinates",(w,y)->coordinateEntry());
+                dialog.show();
             });
         },"glacier-share-link").start();
     }
@@ -110,12 +122,29 @@ public class ConnectActivity extends Activity {
         else if(!PhoneService.sharing)startSharing(false);
         if(launch!=null)launchMaps(launch);
     }
+    private void startGoogleAlerts(){
+        if(!admin)return;
+        if(PhoneService.demoSharing){Ui.toast(this,"Stop demo sharing first.");return;}
+        if(!RideNotifications.available){
+            new android.app.AlertDialog.Builder(this).setTitle("Notification access required")
+                .setMessage("Enable GLACIER NAV in Android Notification access, then return and select Use Google Maps directions again. Google Maps provides available turn alerts, not its full route geometry.")
+                .setPositiveButton("Open notification access",(x,y)->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)))
+                .setNegativeButton("Cancel",null).show();return;
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Use Google Maps live directions?")
+            .setMessage("Switches away from the independent GLACIER route. Google Maps turn notifications and primary GPS will update the dashboard. Google route geometry is not available; nearby streets remain visible.")
+            .setPositiveButton("Open Google Maps",(x,y)->{
+                RouteEngine.target=null;RouteEngine.status="Google Maps alerts mode";if(PhoneService.activeRoads!=null)PhoneService.activeRoads.plan(null);
+                PhoneService.navigationPulse.signal();startEco("geo:0,0");
+            }).setNegativeButton("Cancel",null).show();
+    }
     private void updateModeLabel(){
         if(routeLabel==null)return;
         String status;
         if(!mirrorPreferred)status=RouteEngine.target!=null?"GLACIER route · "+RouteEngine.status+" · "+(PhoneService.sharing?"sharing active":"start live sharing"):"Eco · "+(PhoneService.sharing&&!PhoneService.demoSharing?"live GPS":"ready to start");
         else if(MirrorService.active)status=MirrorService.connected?"App mirror · dashboard connected":"App mirror · waiting for Wi-Fi dashboard";
         else status="App mirror selected · not capturing (Eco map fallback)";
+        if(!mirrorPreferred&&RouteEngine.target==null&&PhoneService.sharing&&!PhoneService.demoSharing)status=RideNotifications.available?"Eco · GPS + available Google Maps directions":"Eco · GPS · enable Notification access for Maps and music";
         if(!status.contentEquals(routeLabel.getText()))routeLabel.setText(status);
         if(ecoModeButton!=null)ecoModeButton.setSelected(!mirrorPreferred);
         if(mirrorModeButton!=null)mirrorModeButton.setSelected(mirrorPreferred);
@@ -281,11 +310,12 @@ public class ConnectActivity extends Activity {
         adminButton(route,"Paste Google Maps link",this::coordinateEntry);
         ecoModeButton=adminButton("Start / resume live route sharing",()->startEco(null),false);add(route,ecoModeButton,-2,10);
         mirrorModeButton=adminButton("Google Maps only · start mirror",()->requestMirror(null),false);add(route,mirrorModeButton,-2,8);
-        add(route,label("GLACIER uses its own road route. Google map picker needs an authorized key; otherwise use the built-in OpenStreetMap picker or place search.",12,MUTED,false),-2,5);
+        add(route,label("No Google Cloud key needed. Share a destination for an independent route, or choose Google Maps live alerts for navigation started in Google Maps.",12,MUTED,false),-2,5);
         adminButton(route,"End GLACIER route / free roam",()->{
             RouteEngine.target=null;RouteEngine.status="No map destination";PhoneService.navigationPulse.signal();if(PhoneService.activeRoads!=null)PhoneService.activeRoads.plan(null);
             getPreferences(0).edit().remove("journey_lat").remove("journey_lon").remove("journey_endpoint").apply();startEco(null);
         });
+        adminButton(route,"Use Google Maps directions · live alerts",this::startGoogleAlerts);
         adminButton(route,"Open Google Maps",()->launchMaps("geo:0,0"));
         LinearLayout offline=adminCard(ride,"Saved road area","Keep your downloaded 10 × 10 km area. With nearby roads enabled, journey roads download in batches automatically after route calculation. Wait for ready status before riding. Not an offline routing engine.");
         offlineLabel=label("Start live sharing to manage saved roads",13,MUTED,false);add(offline,offlineLabel,-2,6);
@@ -345,7 +375,7 @@ public class ConnectActivity extends Activity {
         caller=null;diagnostics=null;routeLabel=null;pairButtons(content,"START DASHBOARD",()->startDashboard(false),"PREVIEW DASHBOARD",()->startDashboard(true));TextView note=label(wifi?"Join the primary phone hotspot, enter the same secret key, then start dashboard. Back returns to setup while parked.":"Choose your primary phone. Press Android Back while parked to return to setup.",12,MUTED,false);add(content,note,-2,8);
         refresh();building=false;updateStatus();
     }
-    private void showSettings(){new android.app.AlertDialog.Builder(this).setTitle("GLACIER NAV · Settings").setItems(new String[]{"Bluetooth settings","Notification access (Admin)","App permissions","About this prototype"},(d,w)->{if(w==0)Ui.settings(this);else if(w==1)startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));else if(w==2)startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));else new android.app.AlertDialog.Builder(this).setTitle("GLACIER NAV V0.6.5").setMessage("One app, two roles. Android 10+. In-app destination selection and independent route sync over Wi-Fi or Bluetooth; optional Google Maps app capture over private Wi-Fi, GPS speed, music and incoming-call duration. Clock: 12-hour. Use the helmet intercom for audio and call controls. Configure only while parked.").setPositiveButton("OK",null).show();}).setNegativeButton("Close",null).show();}
+    private void showSettings(){new android.app.AlertDialog.Builder(this).setTitle("GLACIER NAV · Settings").setItems(new String[]{"Bluetooth settings","Notification access (Admin)","App permissions","About this prototype"},(d,w)->{if(w==0)Ui.settings(this);else if(w==1)startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));else if(w==2)startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));else new android.app.AlertDialog.Builder(this).setTitle("GLACIER NAV V0.6.6").setMessage("One app, two roles. Android 10+. In-app destination selection and independent route sync over Wi-Fi or Bluetooth; optional Google Maps app capture over private Wi-Fi, GPS speed, music and incoming-call duration. Clock: 12-hour. Use the helmet intercom for audio and call controls. Configure only while parked.").setPositiveButton("OK",null).show();}).setNegativeButton("Close",null).show();}
     private String peerKey(){return admin?"admin_peer":"nav_peer";}
     private void refresh(){if(picker!=null&&dashboard==null)devices=Ui.paired(this,picker,getPreferences(0).getString(peerKey(),""));}
     private void updateStatus(){if(dashboard!=null||status==null||building)return;boolean connected=admin&&PhoneService.sharing&&PhoneService.status.equals("Dashboard connected");status.setText(admin?PhoneService.status:"Ready to receive · start dashboard");status.setTextColor(connected?GREEN:MUTED);try{BluetoothAdapter a=Ui.adapter(this);boolean on=Ui.btAllowed(this)&&a!=null&&a.isEnabled();bluetoothStatus.setText("BLUETOOTH     "+(on?"● ON":"○ OFF / PERMISSION NEEDED")+"   ›");bluetoothStatus.setTextColor(on?GREEN:WHITE);}catch(Exception ignored){bluetoothStatus.setText("BLUETOOTH · open settings");}if(sharingSwitch!=null){updatingSwitch=true;sharingSwitch.setChecked(PhoneService.sharing);updatingSwitch=false;}if(networkLabel!=null)networkLabel.setText(wifi?(admin?"Wi-Fi hotspot · port "+WifiLink.PORT+" · address shown after starting sharing":"Wi-Fi host: "+getPreferences(0).getString("wifi_host","Auto (hotspot gateway)")):"Bluetooth moving route · select paired phone");updateModeLabel();if(offlineLabel!=null){NearbyRoads r=PhoneService.activeRoads;offlineLabel.setText(r==null?"Start live sharing to manage saved roads":r.offlineStatus+"\n"+r.corridorStatus+"\n"+RouteEngine.archiveStatus);}if(diagnostics!=null)diagnostics.setText("Notification access: "+(RideNotifications.available?"active":"NOT CONNECTED · open Notification access and enable GLACIER NAV")+"\nMusic: "+PhoneService.mediaDiagnostic+"\nCalls: "+PhoneService.callDiagnostic+"\nMaps diagnostics (local only):\n"+RideNotifications.mapsDiagnostic);updateAdminReadiness();}
@@ -355,7 +385,7 @@ public class ConnectActivity extends Activity {
     private void startDashboard(boolean local){String peer=local||wifi?"":selectedPeer();if(peer==null)return;if(wifi&&!local&&!validWifiKey()){wifiSettings();return;}stopService(new Intent(this,PhoneService.class));stopReceiver();demo=local;rideScreen=new RideScreen(this,!local&&getPreferences(0).getBoolean("full_map",true));dashboard=rideScreen.dash;setContentView(rideScreen);rideScreen.start();rideScreen.resume();getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);immersive();if(local)h.post(localDemo);else if(wifi){wifiReceiver=new WifiReceiver(getPreferences(0).getString("wifi_host",""),getPreferences(0).getString("wifi_key",""));wifiReceiver.start();}else{receiver=new Receiver(peer);receiver.start();}}
     private void immersive(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);}
     @Override public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f&&dashboard!=null)immersive();}
-    @Override protected void onResume(){super.onResume();visible=true;if(dashboard==null)refresh();else if(rideScreen!=null){rideScreen.start();rideScreen.resume();}h.removeCallbacks(tick);h.post(tick);}
+    @Override protected void onResume(){super.onResume();visible=true;if(admin&&!RideNotifications.available){try{android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);android.content.ComponentName component=new android.content.ComponentName(this,RideNotifications.class);if(nm.isNotificationListenerAccessGranted(component))android.service.notification.NotificationListenerService.requestRebind(component);}catch(RuntimeException ignored){}}if(dashboard==null)refresh();else if(rideScreen!=null){rideScreen.start();rideScreen.resume();}h.removeCallbacks(tick);h.post(tick);}
     @Override protected void onPause(){visible=false;h.removeCallbacks(tick);if(rideScreen!=null)rideScreen.pause();super.onPause();}
     @Override protected void onStop(){if(rideScreen!=null)rideScreen.stop();super.onStop();}
     @Override public void onLowMemory(){super.onLowMemory();if(rideScreen!=null)rideScreen.lowMemory();}

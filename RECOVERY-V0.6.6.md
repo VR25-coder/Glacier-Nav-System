@@ -1,0 +1,5 @@
+# GLACIER NAV 0.6.6
+
+Share or paste a Google Maps URL to import an independent route. Import now resolves once, permits allowlisted Google URL wrappers, retries short links without known share-source tracking parameters, and supports explicit coordinate search paths. Unresolved links preserve the route and offer a place search (prefilled with share subject or title when available) or reopening the original link. No camera coordinates or guessed place are used. This does not guarantee opaque Google short links will resolve. Test with real Google links on the primary phone. No API key required.
+
+Use Google Maps directions · live alerts is a separate Admin mode: enable Notification access, switch away from the independent route, then start directions inside Google Maps. Available notification instructions can appear even before an accurate GLACIER GPS fix. No Google route geometry is provided by the notifications. Map movement still requires GPS. Google Maps alert format and device permissions must be tested. Existing transport, media and call handling are unchanged.

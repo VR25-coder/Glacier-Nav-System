@@ -15,6 +15,12 @@ public class SharedDestinationTest {
    if(!SharedDestination.placeName("https://www.google.com/maps/@21,79,17z").isEmpty())throw new AssertionError("camera name");
    if(!SharedDestination.placeName("https://www.google.com/maps/search/?api=1&query=21.1458%2C79.0882").isEmpty())throw new AssertionError("coordinate name");
    if(!SharedDestination.placeName("https://evil.example/maps/place/Museum").isEmpty())throw new AssertionError("foreign link");
+   String shortWithTracking="https://maps.app.goo.gl/example?g_st=ac";
+   eq(SharedDestination.resolve(shortWithTracking,u->u.getRawQuery()!=null?null:pin));
+   eq(SharedDestination.resolve("https://maps.app.goo.gl/example",u->"https://www.google.com/url?q="+java.net.URLEncoder.encode(pin,"UTF-8")));
+   eq(SharedDestination.resolve("https://www.google.com/maps/search/21.1458,79.0882",u->null));
+   if(!SharedDestination.inspect("https://maps.app.goo.gl/example",u->"https://www.google.com/maps/search/Central+Museum").name.equals("Central Museum"))throw new AssertionError("named redirect");
+   if(SharedDestination.inspect("https://maps.app.goo.gl/example",u->null).point!=null)throw new AssertionError("opaque coordinates guessed");
    System.out.println("SharedDestinationTest passed");
  }
 }
