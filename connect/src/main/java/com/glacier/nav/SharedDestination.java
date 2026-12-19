@@ -28,6 +28,24 @@ final class SharedDestination {
         if(path.startsWith("/maps/place/")){String query=u.getRawQuery();if(query!=null&&query.matches("(?s).*(?:^|&)(?:query|q|destination)=.*"))throw new IllegalArgumentException();Matcher p=PIN.matcher(path);if(p.find()){double[] v=DestinationInput.parse(p.group(1)+","+p.group(2));if(p.find())throw new IllegalArgumentException();return v;}String place=path.substring("/maps/place/".length()).split("/",2)[0];return DestinationInput.parse(place);}
         throw new IllegalArgumentException();
     }
+    /** Extract a user-confirmable place name from a resolved Google Maps URL, never from camera coordinates. */
+    static String placeName(String resolved){
+        try{
+            URI u=URI.create(resolved);if(!allowed(u)||shortLink(u))return "";
+            String q=u.getRawQuery();if(q!=null)for(String part:q.split("&")){
+                String[] kv=part.split("=",2);if(kv.length!=2)continue;
+                String key=URLDecoder.decode(kv[0],"UTF-8");if(!key.equals("query")&&!key.equals("q")&&!key.equals("destination"))continue;
+                String value=URLDecoder.decode(kv[1],"UTF-8").trim();if(validName(value))return value;
+            }
+            String path=u.getRawPath();if(path==null||!path.startsWith("/maps/place/"))return "";
+            String name=URLDecoder.decode(path.substring("/maps/place/".length()).split("/",2)[0],"UTF-8").trim();
+            return validName(name)?name:"";
+        }catch(Exception ignored){return "";}
+    }
+    private static boolean validName(String value){
+        if(value.length()<3||value.length()>160||value.startsWith("@")||value.startsWith("place_id:")||value.contains("://")||value.matches(".*[\\p{Cntrl}].*"))return false;
+        try{DestinationInput.parse(value);return false;}catch(IllegalArgumentException ignored){return true;}
+    }
     static String redirect(URI u)throws Exception{
         if(!allowed(u)||!shortLink(u))throw new IllegalArgumentException();HttpURLConnection c=(HttpURLConnection)u.toURL().openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestProperty("User-Agent","GLACIER-NAV/0.5.8");int code=c.getResponseCode();return code==301||code==302||code==303||code==307||code==308?c.getHeaderField("Location"):null;}finally{c.disconnect();}
     }

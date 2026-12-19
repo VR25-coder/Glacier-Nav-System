@@ -16,6 +16,13 @@ public class ContinuityTest {
   ok(r.call(9000,1,"Caller","",-1).phase.equals("RINGING"));ok(r.call(10000,0,"","",-1).phase.equals("IDLE"));
   ok(r.call(11000,2,"","",-1).phase.equals("IDLE"));
   ok(r.call(12000,-1,"Caller","",-1).phase.equals("RINGING"));ok(r.call(13000,-1,"","Caller",-1).start==13000);ok(r.call(14000,-1,"","",-1).phase.equals("IDLE"));
+  RideContinuity.NativeCall nativeCall=new RideContinuity.NativeCall();
+  nativeCall.update(1,20000);ok(nativeCall.combined("IDLE","",-1).phase.equals("RINGING"));
+  nativeCall.update(2,21000);ok(nativeCall.combined("IDLE","",-1).start==21000);
+  nativeCall.update(0,22000);ok(nativeCall.combined("IDLE","",-1).phase.equals("IDLE"));
+  nativeCall.update(2,23000);ok(nativeCall.combined("IDLE","",-1).phase.equals("CALLING"));ok(nativeCall.combined("IDLE","",-1).start==-1);
+  ok(nativeCall.combined("ACTIVE","Caller",23000).start==23000);
+  nativeCall.reset();ok(nativeCall.combined("RINGING","Caller",-1).name.equals("Caller"));
   System.out.println("PASS: navigation gaps, expiry, arrival, unknown maneuver, answered/rejected/ended calls, timer and fallback");
  }
 }

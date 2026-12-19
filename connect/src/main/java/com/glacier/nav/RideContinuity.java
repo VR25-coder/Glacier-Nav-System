@@ -33,7 +33,8 @@ final class RideContinuity {
             String name=!ringName.isEmpty()?ringName:call.phase.equals("RINGING")?call.name:"Incoming call";
             call=new Call("RINGING",name,-1);return call;
         }
-        if(phone==0){clearCall();return call;}
+        if(phone==0&&!ringName.isEmpty()){call=new Call("RINGING",ringName,-1);return call;}
+        if(phone==0&&activeName.isEmpty()){clearCall();return call;}
         if(phone==2 && (call.phase.equals("RINGING")||call.phase.equals("ACTIVE"))){
             long start=call.phase.equals("ACTIVE")?call.start:now;
             if(confirmedStart>=0 && confirmedStart<=now)start=confirmedStart;
@@ -47,6 +48,29 @@ final class RideContinuity {
             call=new Call("ACTIVE",activeName,start);return call;
         }
         clearCall();return call;
+    }
+    /** Cellular states independent of notification permission. Do not infer connection time from offhook alone. */
+    static final class NativeCall {
+        private int state=-1;
+        private long answered=-1;
+        synchronized void update(int next,long now){
+            if(next!=state){
+                if(next==2&&state==1)answered=now;
+                else if(next!=2)answered=-1;
+                state=next;
+            }
+        }
+        synchronized Call combined(String phase,String name,long start){
+            if(state==1)return new Call("RINGING","RINGING".equals(phase)&&!name.isEmpty()?name:"Incoming call",-1);
+            if(state==2){
+                if("ACTIVE".equals(phase))return new Call("ACTIVE",name.isEmpty()?"Call":name,start>=0?start:answered);
+                if(answered>=0)return new Call("ACTIVE","RINGING".equals(phase)&&!name.isEmpty()?name:"Call",answered);
+                if("OUTGOING".equals(phase))return new Call("OUTGOING",name,-1);
+                return new Call("CALLING","Call in progress",-1);
+            }
+            return new Call(phase,name,start);
+        }
+        synchronized void reset(){state=-1;answered=-1;}
     }
     void clearCall(){call=new Call("IDLE","",-1);}
 }

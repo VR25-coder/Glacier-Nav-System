@@ -10,6 +10,11 @@ public class SharedDestinationTest {
    eq(SharedDestination.resolve("https://www.google.com/maps/place/21.1458,79.0882",u->null));
    eq(SharedDestination.resolve("Destination\nhttps://www.google.com/maps/search/?api=1&query=21.1458%2C79.0882",u->null));
    bad("https://maps.app.goo.gl/abc",u->"https://evil.example/maps?q=21,79");bad("https://maps.app.goo.gl/abc",u->u.toString());bad("https://www.google.com/maps/@21,79,17z",u->null);bad("https://www.google.com/maps/place/A/data=!3d21!4d79!3d22!4d80",u->null);bad("https://maps.app.goo.gl/abc",u->null);bad("https://www.google.com/maps/dir/a/b/@21,79,17z",u->null);
+   if(!SharedDestination.placeName("https://www.google.com/maps/place/Nagpur+Railway+Station").equals("Nagpur Railway Station"))throw new AssertionError("place name");
+   if(!SharedDestination.placeName("https://www.google.com/maps/search/?api=1&query=Central+Museum").equals("Central Museum"))throw new AssertionError("named search");
+   if(!SharedDestination.placeName("https://www.google.com/maps/@21,79,17z").isEmpty())throw new AssertionError("camera name");
+   if(!SharedDestination.placeName("https://www.google.com/maps/search/?api=1&query=21.1458%2C79.0882").isEmpty())throw new AssertionError("coordinate name");
+   if(!SharedDestination.placeName("https://evil.example/maps/place/Museum").isEmpty())throw new AssertionError("foreign link");
    System.out.println("SharedDestinationTest passed");
  }
 }

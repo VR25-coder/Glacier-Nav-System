@@ -1,6 +1,14 @@
 package com.glacier.nav;
 
 import android.app.Notification;
+import android.app.Person;
+import android.content.ComponentName;
+import android.content.Context;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSession;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -31,6 +39,56 @@ public class RideNotifications extends NotificationListenerService {
     static volatile State state=new State("NONE", "", "", "");
     static void publish(State next){State previous=state;state=next;if(!previous.fingerprint().equals(next.fingerprint()))PhoneService.navigationPulse.signal();}
     static volatile boolean available=false;
+    static final class MediaInfo {
+        final String title,artist,playback; final int rank;
+        MediaInfo(String t,String a,String p,int r){title=clean(t);artist=clean(a);playback=p;rank=r;}
+        boolean usable(){return !title.isEmpty()&&rank>0;}
+        boolean same(MediaInfo other){return title.equals(other.title)&&artist.equals(other.artist)&&playback.equals(other.playback);}
+    }
+    static final MediaInfo NO_MEDIA=new MediaInfo("","","UNKNOWN",0);
+    static volatile MediaInfo notificationMedia=NO_MEDIA;
+    static String first(String... values){for(String s:values)if(s!=null&&!s.trim().isEmpty())return s;return "";}
+    static String chars(CharSequence s){return s==null?"":s.toString();}
+    static MediaInfo controllerMedia(MediaController c){
+        try{
+            PlaybackState p=c.getPlaybackState();int state=p==null?PlaybackState.STATE_NONE:p.getState();
+            if(state==PlaybackState.STATE_STOPPED||state==PlaybackState.STATE_ERROR)return NO_MEDIA;
+            MediaMetadata m=c.getMetadata();if(m==null)return NO_MEDIA;
+            String title=first(m.getString(MediaMetadata.METADATA_KEY_TITLE),m.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE),chars(m.getDescription().getTitle()));
+            String artist=first(m.getString(MediaMetadata.METADATA_KEY_ARTIST),m.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),m.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),chars(m.getDescription().getSubtitle()));
+            boolean playing=state==PlaybackState.STATE_PLAYING||state==PlaybackState.STATE_BUFFERING;
+            return new MediaInfo(title,artist,playing?"PLAYING":state==PlaybackState.STATE_PAUSED?"PAUSED":"UNKNOWN",playing?4:state==PlaybackState.STATE_PAUSED?2:1);
+        }catch(Exception e){return NO_MEDIA;}
+    }
+    @SuppressWarnings("deprecation") MediaInfo mediaNotification(Notification n){
+        Bundle b=n.extras;if(b==null)return NO_MEDIA;
+        MediaSession.Token token=null;try{token=b.getParcelable(Notification.EXTRA_MEDIA_SESSION);}catch(Exception ignored){}
+        String template=b.getString("android.template","");
+        if(token==null&&!template.contains("MediaStyle")&&!Notification.CATEGORY_TRANSPORT.equals(n.category))return NO_MEDIA;
+        String title=first(text(b,Notification.EXTRA_TITLE),text(b,Notification.EXTRA_TITLE_BIG));
+        String artist=first(text(b,Notification.EXTRA_TEXT),text(b,Notification.EXTRA_SUB_TEXT));
+        boolean playing=hasAction(n,"(?i)^(pause|pause playback)$"),paused=hasAction(n,"(?i)^(play|resume|resume playback)$");
+        if(token!=null)try{
+            MediaController c=new MediaController(this,token);MediaInfo m=controllerMedia(c);
+            PlaybackState ps=c.getPlaybackState();if(ps!=null&&(ps.getState()==PlaybackState.STATE_STOPPED||ps.getState()==PlaybackState.STATE_ERROR))return NO_MEDIA;
+            if(m.usable())return new MediaInfo(m.title,first(m.artist,artist),m.playback,m.rank);
+            if(ps!=null){playing=ps.getState()==PlaybackState.STATE_PLAYING||ps.getState()==PlaybackState.STATE_BUFFERING;paused=ps.getState()==PlaybackState.STATE_PAUSED;}
+        }catch(Exception ignored){}
+        // Only a media-style/transport notification can supply this fallback.
+        return new MediaInfo(title,artist,playing?"PLAYING":paused?"PAUSED":"UNKNOWN",playing?3:paused?2:1);
+    }
+    static MediaInfo currentMedia(Context context){
+        MediaInfo best=available?notificationMedia:NO_MEDIA;
+        try{
+            MediaSessionManager manager=context.getSystemService(MediaSessionManager.class);
+            if(manager!=null)for(MediaController c:manager.getActiveSessions(new ComponentName(context,RideNotifications.class))){
+                MediaInfo candidate=controllerMedia(c);
+                if(candidate.usable()&&(!best.usable()||candidate.rank>=best.rank))best=candidate;
+            }
+        }catch(Exception ignored){}
+        return best.usable()?best:NO_MEDIA;
+    }
+
     // Local-only Maps diagnostics; never included in the Bluetooth payload.
     static volatile String mapsDiagnostic="No Maps notification seen";
     static final String MAPS="com.google.android.apps.maps";
@@ -69,7 +127,7 @@ public class RideNotifications extends NotificationListenerService {
     @Override public void onNotificationPosted(StatusBarNotification n){if(available)refresh();}
     @Override public void onNotificationRemoved(StatusBarNotification n){if(available)refresh();}
     @Override public void onNotificationRankingUpdate(RankingMap ranking){if(available)refresh();}
-    @Override public void onListenerDisconnected(){available=false;handler.removeCallbacks(poll);stopPhoneListener();continuity.reset();continuity.clearCall();knownNavKey="";mapsDiagnostic="Notification access disconnected";publish(new State("NONE","","",""));}
+    @Override public void onListenerDisconnected(){available=false;notificationMedia=NO_MEDIA;handler.removeCallbacks(poll);stopPhoneListener();continuity.reset();continuity.clearCall();knownNavKey="";mapsDiagnostic="Notification access disconnected";publish(new State("NONE","","",""));}
     @Override public void onDestroy(){onListenerDisconnected();super.onDestroy();}
     static boolean ended(String line){return clean(line).matches("(?i)^(?:you(?:'|’)?ve arrived(?: at your destination)?|you have arrived(?: at your destination)?|arrived at your destination|navigation ended|navigation stopped|navigation cancelled|navigation canceled)[.!]?$" );}
     static boolean hasAction(Notification n,String pattern){if(n.actions==null)return false;for(Notification.Action a:n.actions){if(clean(String.valueOf(a.title)).matches(pattern))return true;}return false;}
@@ -77,8 +135,9 @@ public class RideNotifications extends NotificationListenerService {
     static boolean hasEndNav(Notification n){return hasAction(n,"(?i)^(?:exit|stop|end|cancel) navigation$");}
     void refresh(){String d="NONE",dist="",ins="",ring="",active="";long navTime=0,ringTime=0,activeTime=0,diagTime=0,endedTime=0,confirmedStart=-1;boolean evidence=false;String selectedKey="",tripSummary="";String diag="No active Google Maps notification";StatusBarNotification[] all;
         try{all=getActiveNotifications();}catch(Exception e){all=null;}if(all==null)all=new StatusBarNotification[0];
-        long now=SystemClock.elapsedRealtime();
+        long now=SystemClock.elapsedRealtime();MediaInfo bestMedia=NO_MEDIA;long bestMediaTime=0;
         for(StatusBarNotification s:all){Notification n=s.getNotification();Bundle b=n.extras;String title=text(b,Notification.EXTRA_TITLE),body=text(b,Notification.EXTRA_TEXT),big=text(b,Notification.EXTRA_BIG_TEXT);String low=(title+" "+body+" "+big).toLowerCase(Locale.ROOT);
+            MediaInfo candidateMedia=mediaNotification(n);if(candidateMedia.usable()&&(candidateMedia.rank>bestMedia.rank||(candidateMedia.rank==bestMedia.rank&&s.getPostTime()>=bestMediaTime))){bestMedia=candidateMedia;bestMediaTime=s.getPostTime();}
             if(MAPS.equals(s.getPackageName())){
                 if(ended(title)||ended(body)||ended(big))endedTime=Math.max(endedTime,s.getPostTime());
                 boolean nav=Notification.CATEGORY_NAVIGATION.equals(n.category)||hasEndNav(n);boolean candidate=nav||s.isOngoing();
@@ -95,16 +154,17 @@ public class RideNotifications extends NotificationListenerService {
                 }else if(diagTime==0)diag="Maps notification present, but not ongoing navigation";
             }
             // CallStyle type values are stable; literal key also supports pre-API34 notifications.
-            if(Notification.CATEGORY_CALL.equals(n.category)){
+            if(Notification.CATEGORY_CALL.equals(n.category)||(b!=null&&b.getInt("android.callType",0)>0)){
                 int type=b==null?0:b.getInt("android.callType",0);
                 boolean ringing=type==1||hasAnswer(n)||(s.isOngoing()&&(low.contains("incoming call")||low.contains("ringing")));
                 boolean chrono=b!=null&&b.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER,false)&&!b.getBoolean("android.chronometerCountDown",false);
                 boolean connected=!ringing&&s.isOngoing()&&(type==2||low.contains("ongoing call")||low.contains("call in progress")||low.contains("connected call")||chrono)&&!low.contains("dialing")&&!low.contains("dialling")&&!low.contains("calling…")&&!low.contains("calling...");
-                String name=title.isEmpty()?"Caller":title;
+                String name=title.isEmpty()?"Caller":title;try{Person person=b==null?null:b.getParcelable("android.callPerson");if(person!=null&&!chars(person.getName()).isEmpty())name=chars(person.getName());}catch(Exception ignored){}
                 if(ringing&&s.getPostTime()>=ringTime){ring=name;ringTime=s.getPostTime();}
                 if(connected&&s.getPostTime()>=activeTime){active=name;activeTime=s.getPostTime();confirmedStart=-1;if(chrono&&n.when>0){long age=System.currentTimeMillis()-n.when;if(age>=0&&age<=86400000L&&age<=now)confirmedStart=now-age;}}
             }
         }
+        if(!notificationMedia.same(bestMedia)){notificationMedia=bestMedia;PhoneService.navigationPulse.signal();}
         RideContinuity.Nav route=continuity.navigation(now,endedTime>0&&endedTime>=navTime,evidence,d,dist,ins);
         if(route.direction.equals("NONE"))knownNavKey="";else if(!selectedKey.isEmpty())knownNavKey=selectedKey;
         RideContinuity.Call call=continuity.call(now,phoneState,ring,active,confirmedStart);

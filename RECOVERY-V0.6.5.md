@@ -1,0 +1,10 @@
+# V0.6.5 live metadata and destination import fixes
+
+Classic Bluetooth remains the recommended transport. Use the same APK on the Admin primary phone and NAV display. Do not use demo sharing for the actual test.
+
+- Admin reads playing media using MediaSession metadata, display titles, and media notifications as fallback. Notifications must be enabled in Android's Notification access screen. Play a real track and inspect Admin > Settings > Diagnostics.
+- Cellular calls are observed independently during live sharing through Android Phone permission and native call-state callbacks. The notification listener can provide a name when the dialer exposes it. Only an answered incoming call or confirmed connected-call notification can start a timer. If the call is unconfirmed, show Call in progress without a duration. The caller name and timer option remains optional.
+- Android share target accepts text MIME types. Google Maps > select/drop a pin > Share > GLACIER NAV. Paste Google Maps link is also available directly in the Admin Ride tab. A resolved coordinate starts directions immediately; a named place without coordinates opens a prefilled search for confirmation. Opaque or invalid links show a clear error. No embedded Google key is required.
+- Ensure Android grants Nearby devices, precise location, Phone, and notification listener access (the latter is separate from notification posting permission). If Android restricts notification access for this APK, only enable restricted settings for a trusted build.
+- Test while stationary: start dashboard first, start live Admin sharing, play music and change track, receive and answer a call using the intercom, end it, then share a Maps dropped pin. Map should remain visible and the music panel should return after the call. Diagnostics should show detected track, call phase and notification access. If music is missing despite permission, record the music player name and Diagnostics text (omit private information).
+- Android builds and pure JVM tests do not validate device permissions, notifications, actual call metadata or live Bluetooth behavior on the phones.
