@@ -29,16 +29,11 @@ final class RideContinuity {
     private Call call=new Call("IDLE","",-1);
     // Android telephony states: 0 idle, 1 ringing, 2 offhook; -1 unavailable.
     Call call(long now,int phone,String ringName,String activeName,long confirmedStart){
-        return call(now,phone,ringName,activeName,"",confirmedStart);
-    }
-    Call call(long now,int phone,String ringName,String activeName,String outgoingName,long confirmedStart){
         if(phone==1 || (phone==-1&&!ringName.isEmpty())){
             String name=!ringName.isEmpty()?ringName:call.phase.equals("RINGING")?call.name:"Incoming call";
             call=new Call("RINGING",name,-1);return call;
         }
         if(phone==0){clearCall();return call;}
-        if(!outgoingName.isEmpty()&&!call.phase.equals("ACTIVE")&&confirmedStart<0){call=new Call("OUTGOING",outgoingName,-1);return call;}
-        if(call.phase.equals("OUTGOING")&&confirmedStart>=0&&confirmedStart<=now&&!activeName.isEmpty()){call=new Call("ACTIVE",activeName,confirmedStart);return call;}
         if(phone==2 && (call.phase.equals("RINGING")||call.phase.equals("ACTIVE"))){
             long start=call.phase.equals("ACTIVE")?call.start:now;
             if(confirmedStart>=0 && confirmedStart<=now)start=confirmedStart;
@@ -51,7 +46,6 @@ final class RideContinuity {
             long start=confirmedStart>=0?confirmedStart:call.phase.equals("ACTIVE")?call.start:now;
             call=new Call("ACTIVE",activeName,start);return call;
         }
-        if(phone==2&&call.phase.equals("OUTGOING"))return call;
         clearCall();return call;
     }
     void clearCall(){call=new Call("IDLE","",-1);}

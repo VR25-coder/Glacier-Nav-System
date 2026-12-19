@@ -1,3 +1,13 @@
+# GLACIER NAV 0.6.4 — stable-transport recovery
+
+V0.7.0 experimental BLE was rejected after device testing. This version restores V0.6.3's Classic Bluetooth and Wi-Fi code, retaining the single APK for both roles. Version code 21 allows an upgrade from 0.7.0 when the APK signing certificate matches.
+
+**No Google Cloud API key is required.** On Admin, choose Set destination → Google Maps app → select a place or dropped pin → Share → GLACIER NAV. Links containing resolvable explicit coordinates start an independent road route. If the link cannot supply coordinates, search the place or select a point in the built-in OpenStreetMap map. The Google Maps app supplies the destination; GLACIER calculates its own route. The former embedded Google SDK picker has been removed. Routes may differ from Google Maps.
+
+On both phones choose Classic Bluetooth and pair/select the other device. On Admin enable notification access, allow phone/location permissions, and enable Share caller name and call timer. Keep the helmet intercom paired to Admin. Start NAV dashboard and then start live sharing or set a destination. Use the lightweight vector map if the dashboard has no internet. Verify music and incoming calls with both phones stationary before riding.
+
+Prior project documentation follows for historical context; any references to the embedded SDK picker or experimental BLE are superseded by this notice.
+
 # GLACIER NAV v0.5.8 — Share & Ride / Saved Journey
 
 One Android 10+ application, two modes: Admin on the Samsung Galaxy S24 FE and Nav on the Redmi Note 7S. The receiver offers a full online geographic map with automatic lightweight vector fallback, using actual OSRM route coordinates. It is inspired by the general working principle of small motorcycle navigation displays, not a copy of any proprietary protocol. It does not mirror Google Maps. It now adds a bounded layer of actual nearby roads, not a complete street map.

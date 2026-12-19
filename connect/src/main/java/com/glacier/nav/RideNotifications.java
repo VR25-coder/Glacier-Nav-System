@@ -75,7 +75,7 @@ public class RideNotifications extends NotificationListenerService {
     static boolean hasAction(Notification n,String pattern){if(n.actions==null)return false;for(Notification.Action a:n.actions){if(clean(String.valueOf(a.title)).matches(pattern))return true;}return false;}
     static boolean hasAnswer(Notification n){return hasAction(n,"(?i)^(?:answer|accept)(?: call)?$");}
     static boolean hasEndNav(Notification n){return hasAction(n,"(?i)^(?:exit|stop|end|cancel) navigation$");}
-    void refresh(){String d="NONE",dist="",ins="",ring="",active="",outgoing="";long navTime=0,ringTime=0,activeTime=0,outgoingTime=0,diagTime=0,endedTime=0,confirmedStart=-1;boolean evidence=false;String selectedKey="",tripSummary="";String diag="No active Google Maps notification";StatusBarNotification[] all;
+    void refresh(){String d="NONE",dist="",ins="",ring="",active="";long navTime=0,ringTime=0,activeTime=0,diagTime=0,endedTime=0,confirmedStart=-1;boolean evidence=false;String selectedKey="",tripSummary="";String diag="No active Google Maps notification";StatusBarNotification[] all;
         try{all=getActiveNotifications();}catch(Exception e){all=null;}if(all==null)all=new StatusBarNotification[0];
         long now=SystemClock.elapsedRealtime();
         for(StatusBarNotification s:all){Notification n=s.getNotification();Bundle b=n.extras;String title=text(b,Notification.EXTRA_TITLE),body=text(b,Notification.EXTRA_TEXT),big=text(b,Notification.EXTRA_BIG_TEXT);String low=(title+" "+body+" "+big).toLowerCase(Locale.ROOT);
@@ -101,15 +101,13 @@ public class RideNotifications extends NotificationListenerService {
                 boolean chrono=b!=null&&b.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER,false)&&!b.getBoolean("android.chronometerCountDown",false);
                 boolean connected=!ringing&&s.isOngoing()&&(type==2||low.contains("ongoing call")||low.contains("call in progress")||low.contains("connected call")||chrono)&&!low.contains("dialing")&&!low.contains("dialling")&&!low.contains("calling…")&&!low.contains("calling...");
                 String name=title.isEmpty()?"Caller":title;
-                boolean dialing=!ringing&&!chrono&&s.isOngoing()&&(low.contains("dialing")||low.contains("dialling")||low.contains("outgoing call")||low.contains("calling…")||low.contains("calling..."));
-                if(dialing&&s.getPostTime()>=outgoingTime){outgoing=name;outgoingTime=s.getPostTime();}
                 if(ringing&&s.getPostTime()>=ringTime){ring=name;ringTime=s.getPostTime();}
                 if(connected&&s.getPostTime()>=activeTime){active=name;activeTime=s.getPostTime();confirmedStart=-1;if(chrono&&n.when>0){long age=System.currentTimeMillis()-n.when;if(age>=0&&age<=86400000L&&age<=now)confirmedStart=now-age;}}
             }
         }
         RideContinuity.Nav route=continuity.navigation(now,endedTime>0&&endedTime>=navTime,evidence,d,dist,ins);
         if(route.direction.equals("NONE"))knownNavKey="";else if(!selectedKey.isEmpty())knownNavKey=selectedKey;
-        RideContinuity.Call call=continuity.call(now,phoneState,ring,active,activeTime>outgoingTime?"":outgoing,confirmedStart);
+        RideContinuity.Call call=continuity.call(now,phoneState,ring,active,confirmedStart);
         mapsDiagnostic=diag+(route.waiting?"\nRetaining route / waiting for update":"");
         publish(new State(route.direction,route.distance,route.instruction,call.name,route.waiting,call.phase,call.start,route.waiting||route.direction.equals("NONE")?"":tripSummary));
     }
